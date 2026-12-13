@@ -1,221 +1,160 @@
 # AprovIA
 
-Plataforma web para preparação para o ENEM, com prática de redação, simulados, notícias, acompanhamento de desempenho e recursos de IA. O frontend e o backend vivem no mesmo projeto Next.js.
+Com a AprovIA, estudantes se preparam para o ENEM praticando redação, resolvendo
+simulados e acompanhando o próprio desempenho. A plataforma também reúne notícias
+sobre educação. O feedback da IA orienta os estudos. Ele não substitui a correção
+de um professor ou os materiais oficiais e não garante nota ou aprovação.
 
-Aplicação pública: [aproviaedu.vercel.app](https://aproviaedu.vercel.app)
+[Acessar a AprovIA](https://aproviaedu.vercel.app) · [Desenvolvimento local](#desenvolvimento-local) · [Arquitetura](#arquitetura) · [Contribuir](CONTRIBUTING.md) · [Segurança](SECURITY.md)
 
-## Visão geral
+## Como usar
 
-O AprovIA oferece:
+- **Redação** — Em `/redacao`, escolha um tema ou gere uma proposta com textos de
+  apoio. Digite a redação ou revise a transcrição de uma foto antes de aplicá-la.
+  Para enviar pelo editor, escreva de 100 a 500 palavras, com até 5.000 caracteres.
+  A correção traz comentários por competência ou uma justificativa de fuga ao tema.
+- **Questões** — Em `/questoes`, selecione as disciplinas, responda e revise as
+  pendências. O gabarito e as explicações aparecem após a finalização.
+- **Conta** — Em `/conta`, consulte as estatísticas, as redações corrigidas e os
+  resumos dos simulados recentes. A nota de um simulado considera todas as questões.
+  A taxa de acerto acumulada considera apenas as respondidas.
+- **Notícias** — Em `/noticias`, pesquise o acervo de artigos aprovados ou peça
+  uma síntese com as fontes da resposta.
 
-- geração de temas e correção de redações por competências
-- simulados com resultados persistidos e agregados recalculados no servidor
-- feed de notícias aprovadas, busca, moderação e resumos baseados no acervo salvo
-- conta com histórico de redações e simulados, estatísticas, edição de perfil e exclusão segura
-- plano Max mensal com teste inicial de 7 dias e gerenciamento pelo Stripe
-- doações via Stripe Checkout
-- OCR com Gemini para extrair texto de imagens no fluxo de redação
+Entre com e-mail e senha ou com Google para praticar. No plano gratuito, o acesso
+a novas correções, temas e simulados abre às 7h e fecha às 23h30, no horário de
+Brasília. O Max libera essas ações 24 horas por dia enquanto o acesso estiver
+vigente, inclusive no teste de sete dias para contas elegíveis. Os limites de
+frequência valem para ambos os planos. Consulte a oferta em `/planos`. As doações
+em `/doacao` são independentes da assinatura.
 
-O feedback produzido por IA é uma orientação de estudo. Ele não substitui professores, correções humanas ou materiais oficiais e não representa garantia de nota ou aprovação.
+### Recuperação do trabalho
 
-## Arquitetura
+O navegador guarda a redação em `localStorage` e o simulado em `sessionStorage`.
+Após uma falha de conexão ou expiração da sessão, use a mesma conta, o mesmo
+navegador e o mesmo endereço do site. Para retomar o simulado, mantenha a aba
+original aberta. A tentativa vale por 24 horas e recarregar a página não cria
+outra. Se o salvamento local falhar, copie o texto antes de sair. Sair da conta
+explicitamente invalida os rascunhos em todas as abas dessa origem.
 
-- Next.js 16 App Router e React 19 compõem a aplicação full-stack.
-- Páginas e layouts ficam em `app/`; Route Handlers ativos ficam em `app/api/`.
-- A página inicial em `app/page.tsx` compõe quatro seções em `app/_components/home/`, renderizadas no servidor: apresentação, recursos, funcionamento e chamada para começar.
-- Supabase fornece autenticação e PostgreSQL. Os clientes SSR/browser estão em `lib/supabase/`, o acesso orientado a repositórios em `lib/db/` e os fluxos server-only em `lib/server/`.
-- O cliente administrativo é reutilizado sem sessão e invalidado quando a configuração muda; clientes SSR e cookies continuam isolados por requisição. O transporte compartilhado limita cada troca HTTP a 8s, incluindo o corpo da resposta, e propaga cancelamentos sem acrescentar retries de escrita.
-- `runQuery` centraliza erros tipados e o prazo da operação completa, incluindo espera entre retries do SDK. Repositórios de redações, questões, conta, perfil e notícias usam 8s por operação; recuperação de tentativas e rate limiting usam 4s. Notícias mantêm cache no servidor e os filtros de aprovação; conta sem estatísticas retorna ausência, enquanto falhas reais continuam sendo erros.
-- Páginas autenticadas usam `requireServerUser()` no servidor e entregam o usuário validado a `AuthProviders`, evitando um segundo bootstrap de autenticação no cliente.
-- Operações privilegiadas passam pelo servidor com `SUPABASE_SERVICE_ROLE_KEY`; os grants públicos do banco devem permanecer mínimos.
-- Groq atende os fluxos textuais de IA nos planos Free e Max. O SDK não faz retries internos; o orquestrador aplica timeout de 30 segundos e no máximo duas tentativas globais, usando fallback para falhas transitórias ou uma saída estruturada inválida, incluindo `json_validate_failed` do provedor. Outros erros 400 e falhas de autenticação não são repetidos.
-- Redações separam geração/resolução de temas, montagem do resultado e orquestração da correção em `lib/server/essay/`. Questões separam geração, concorrência e criação de tentativas em `lib/server/quiz/`. Replays canônicos são resolvidos antes de carregar assinatura e runtime de IA; novas tentativas de quiz carregam plano e catálogo em paralelo.
-- As APIs de estudo declaram runtime Node.js e limites de execução explícitos: correção de redação 180s, geração de tema 120s, questões 300s e OCR 120s. Consultas e RPCs desses repositórios usam cancelamento com prazo padrão de 8s; a recuperação de tentativas usa 4s por consulta. A geração de questões executa até duas disciplinas simultâneas, interrompe novos trabalhos na primeira falha e aguarda os já iniciados.
-- Novas correções, temas e simulados do Free funcionam das 7h às 23h30 em Brasília. Assinaturas Max vigentes, incluindo o teste gratuito ativo, têm acesso 24 horas. Os limites de frequência permanecem iguais para ambos. O servidor valida a assinatura no banco após resolver replays canônicos; a interface usa a mesma política, vinculada ao usuário, e atualiza horário/validade a cada minuto e no retorno à aba. Renovação e cancelamento são consultados em `/api/assinatura/status`, que informa também o ID do usuário autenticado.
-- Gemini é usado para OCR pelo SDK oficial `@google/genai`. O servidor tenta, no máximo uma vez por modelo, `gemini-3.5-flash`, `gemini-2.5-flash` e `gemini-3.1-flash-lite`; só avança em falhas transitórias ou leitura evidentemente inválida. As fotos grandes são comprimidas no navegador e permanecem apenas em memória. NewsAPI atende a importação de notícias e Stripe atende assinaturas e doações.
-- Limpezas, rate limiting e destaques usam RPCs transacionais acionadas sob demanda pelo próprio app, sem cron externo.
-- Limpeza de claims de redação e do catálogo/tentativas de quiz, além dos eventos de geração de tema e correção, usa `after()` para terminar após a resposta. Cada RPC de manutenção e sua auditoria compartilham um prazo de 8s; a inserção de analytics tem 4s. A limpeza dos temas permanece antes da seleção canônica, em paralelo ao carregamento do runtime.
-- A interface é exclusivamente dark e usa tokens semânticos em `app/styles/` e o componente `AprovIALogo` para a marca. Roxo (`--brand`) identifica a marca e ações primárias; verde (`--ai`) identifica recursos de IA e sucesso.
-- Vercel Analytics e Speed Insights só são montados depois do consentimento para métricas opcionais.
-- O runtime é inteiramente atendido pelos Route Handlers do Next.js; as Edge Functions remotas legadas foram removidas.
+## Desenvolvimento local
 
-## Recuperação do trabalho e navegação
+Use Git, npm e **Node.js 24.x**. A linha 22 a partir da versão 22.13 também
+atende aos requisitos das dependências em [package-lock.json](package-lock.json).
+As ferramentas de teste e lint exigem versões mais recentes que o mínimo do Next.js.
 
-- Redações salvam texto, tema, `submissionId` e horário da gravação no `localStorage`, por usuário e origem. Rascunhos anteriores sem horário continuam recuperáveis. A interface só informa salvamento após a gravação; um tema sem redação tem status e descarte próprios. O rascunho é restaurado antes da edição e removido após correção salva, descarte confirmado ou logout explícito. Expiração de sessão e falhas de conexão preservam o rascunho. Fotos do OCR continuam apenas em memória; substituir texto diferente exige confirmação.
-- Simulados usam `sessionStorage`, por usuário e por aba, preservando `requestId`, `attemptId`, `expiresAt`, posição e respostas. Retomar não cria outra tentativa automaticamente. Reutilizar um `requestId` com disciplinas diferentes retorna 409; a ordem ou repetição das mesmas disciplinas não altera o replay. O primeiro envio congela as respostas; retries manuais enviam o mesmo snapshot. Respostas 404/410 permitem começar um novo simulado.
-- A tela de redação segue Tema → Redação → Correção, sem ocultar etapas no mobile. Um contador mostra 100–500 palavras; o botão explica impedimentos de envio. O limite técnico de caracteres só aparece quando excedido. A foto é transcrita para revisão antes de aplicar o texto; câmera e galeria aceitam JPEG, PNG e WebP, com orientação para converter HEIC.
-- “Minhas redações” abre `/conta?aba=redacoes`, sincronizado com voltar/avançar. O menu da conta reúne perfil, histórico, plano e logout; áreas de trabalho têm rodapé compacto.
-- A aba Questões do perfil mostra os últimos dez simulados concluídos, com disciplinas, data, nota, acertos e questões em branco. Os resumos são carregados por usuário junto às estatísticas, sem transferir gabaritos ou respostas completas para a listagem. Falhas no carregamento mostram erro e opção de tentar novamente, sem apresentar um histórico vazio como se a consulta tivesse funcionado.
-- A edição de perfil anuncia sucesso e erro, mostra o salvamento em andamento e bloqueia os campos durante a gravação. Os controles mantêm texto de 16px e as ações se empilham no mobile.
-- A redação aceita tema manual de 5–300 caracteres, 100–500 palavras e até 5.000 caracteres. Texto colado ou extraído acima dos limites permanece no editor para revisão.
-- A disponibilidade exibida usa a mesma regra do servidor, das 7h às 23h30 em `America/Sao_Paulo`, e atualiza a cada minuto e ao voltar à aba. O servidor continua autorizando cada operação.
-- Notícias sincronizam termo e modo com a URL: `q` pesquisa o acervo e `modo=ia` pede um resumo. Voltar/avançar restaura a pesquisa. Consultas antigas são invalidadas, paginação com erro mantém os artigos e o mesmo offset para retry, e destaques são revalidados em segundo plano pelo GET existente.
-- Falhas de armazenamento são informadas na página. O salvamento depende do navegador; logout explícito também invalida gravações e rascunhos antigos de outras abas.
+1. Na raiz do projeto, execute `npm ci` para instalar as versões fixadas.
+   O script `prepare` também configura os [hooks de segurança](SECURITY.md#local-hooks).
+2. Se ainda não existir, crie `.env.local` a partir de [.env.example](.env.example).
+   Use um projeto Supabase de desenvolvimento com [esquema compatível](#banco-de-dados).
+   Substitua os valores de exemplo e configure apenas as integrações em uso.
+3. Execute `npm run dev` e acesse [localhost:3000](http://localhost:3000).
+   Reinicie o servidor após alterar as variáveis de ambiente.
 
-O domínio canônico é `aproviaedu.vercel.app`, registrado como domínio de produção do projeto. `foconoenem.vercel.app` redireciona por 301 somente GET/HEAD de páginas públicas de conteúdo, preservando caminho e query. Login, estudo, conta, resultados, administração, planos, doações e APIs permanecem acessíveis no endereço antigo. Sessões e rascunhos não atravessam origens: recupere e copie o trabalho antes de trocar de endereço. Autenticação e pagamentos mantêm retornos na origem da sessão.
+Após a instalação, `npm run test:systems` e `npm run test:security` podem ser
+executados sem credenciais de serviços externos.
 
-O banner de rebrand respeita o fechamento salvo e expira em 30/10/2026. O aviso de transição nos espaços de trabalho antigos é independente, dispensável por sessão e sem expiração automática.
+### Variáveis de ambiente
 
-A verificação das melhorias de Redação está em [docs/redacao-qa.md](docs/redacao-qa.md).
+Somente valores destinados ao navegador podem usar o prefixo `NEXT_PUBLIC_`.
+Mantenha as demais credenciais no servidor. Para autenticação, autorize no
+Supabase os retornos para `/auth/callback` e `/reset-password` nas origens usadas.
+Habilite o provedor Google se quiser testar esse login.
 
-A verificação deste lote, incluindo os limites do QA com respostas controladas, está em [docs/student-workflows-qa.md](docs/student-workflows-qa.md).
+| Recurso | Configuração |
+| --- | --- |
+| Supabase | `NEXT_PUBLIC_SUPABASE_URL` e `NEXT_PUBLIC_SUPABASE_ANON_KEY` configuram os clientes de sessão. O servidor usa `SUPABASE_SERVICE_ROLE_KEY` para operações privilegiadas, inclusive a leitura do acervo de notícias. |
+| Origens | `NEXT_PUBLIC_SITE_URL` e `SITE_URL` acrescentam origens confiáveis à [validação das requisições](lib/server/request-origin.ts). Ajuste os exemplos à origem do servidor local. |
+| IA textual | `GROQ_API_KEY` atende redações, temas, questões e notícias. `GROQ_MODEL` seleciona o modelo principal. Para habilitar o modelo alternativo, configure `GROQ_FALLBACK_API_KEY` e, se necessário, `GROQ_FALLBACK_MODEL`. |
+| Tentativas de IA | Nas notícias, `GROQ_MAX_ATTEMPTS` limita as tentativas por provedor a uma ou duas. A [geração estruturada de estudo](lib/server/ai/structured.ts) tem um limite próprio de duas chamadas por operação. |
+| Transcrição de fotos | `GEMINI_API_KEY` habilita o reconhecimento de texto (OCR) com Gemini. |
+| Administração de notícias | `ADMIN_ALLOWED_EMAILS` lista os e-mails autorizados, separados por vírgulas. A importação usa `NEWSAPI_API_KEY`. Para usar `NEWSAPI_KEY`, remova a primeira variável do ambiente. Deixá-la vazia impede o uso da alternativa. |
+| Stripe | `STRIPE_SECRET_KEY` configura o cliente e `STRIPE_WEBHOOK_SECRET` valida os eventos. Para o Max, configure também `STRIPE_MAX_PRICE_ID` com o preço mensal recorrente e habilite o portal do cliente. |
 
-A organização dos sistemas de redação e questões e sua validação estão em [docs/study-refactor-qa.md](docs/study-refactor-qa.md).
-
-## Stack principal
-
-- Next.js 16.2
-- React 19.2
-- TypeScript 6
-- Tailwind CSS 4
-- Supabase SSR e PostgreSQL
-- Groq e Gemini
-- Stripe
-- NewsAPI
-- Vercel Analytics e Speed Insights
-
-## Requisitos e instalação
-
-- Node.js 20.9 ou superior
-- npm
-- um projeto Supabase para autenticação e persistência
-
-```bash
-npm install
-cp .env.example .env.local
-npm run dev
-```
-
-Depois de preencher as variáveis necessárias, acesse `http://localhost:3000`.
-
-## Variáveis de ambiente
-
-Use `.env.example` como referência e nunca versione `.env.local` ou chaves reais.
-
-| Variável | Necessidade | Uso |
-| --- | --- | --- |
-| `NEXT_PUBLIC_SUPABASE_URL` | obrigatória | URL dos clientes Supabase |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | obrigatória | autenticação e sessão com RLS |
-| `SUPABASE_SERVICE_ROLE_KEY` | obrigatória para operações privilegiadas | gravações server-side, administração, manutenção, pagamentos e leituras protegidas |
-| `NEXT_PUBLIC_SITE_URL` | recomendada | URL pública de integrações; canonical definido em `lib/constants/site.ts` |
-| `SITE_URL` | opcional | origens confiáveis de requisição; sitemap usa o domínio canônico explícito |
-| `GROQ_API_KEY` | obrigatória para a IA textual | redações, temas, questões e notícias nos planos Free e Max |
-| `GROQ_MODEL` | opcional | modelo primário da Groq |
-| `GROQ_FALLBACK_API_KEY` | opcional | chave do fallback Groq |
-| `GROQ_FALLBACK_MODEL` | opcional | modelo do fallback |
-| `GROQ_MAX_ATTEMPTS` | opcional | teto global de tentativas Groq, limitado pelo código a 2 |
-| `GEMINI_API_KEY` | necessária para OCR | extração de texto em `/api/ocr` |
-| `STRIPE_SECRET_KEY` | necessária para pagamentos | checkout, portal e sincronização Stripe |
-| `STRIPE_WEBHOOK_SECRET` | necessária para o webhook | validação da assinatura dos eventos |
-| `STRIPE_MAX_PRICE_ID` | necessária para o Max | ID do preço mensal recorrente |
-| `NEWSAPI_API_KEY` ou `NEWSAPI_KEY` | necessária para importação | importação pelo painel de notícias |
-| `ADMIN_ALLOWED_EMAILS` | necessária para administração | allowlist de emails, separada por vírgulas |
-
-`NODE_ENV` é definido pelo runtime. Na Vercel, `VERCEL`, `VERCEL_URL` e `VERCEL_PROJECT_PRODUCTION_URL` são fornecidas automaticamente quando disponíveis.
-
-## Comandos
+### Comandos
 
 | Comando | Finalidade |
 | --- | --- |
-| `npm run dev` | iniciar o desenvolvimento com Turbopack |
-| `npm run lint` | executar ESLint no repositório |
-| `npm run test:systems` | executar testes de contratos, rascunhos, idempotência, repositórios, concorrência, notícias e roteamento OCR |
-| `npm run setup:security` | instalar verificações locais antes de commit e push, preservando hooks existentes |
-| `npm run test:security` | testar verificadores de privacidade, índice, histórico e exportação com fixtures em memória/disco temporário |
-| `npm run build` | gerar o build de produção e atualizar `public/sitemap.xml` |
-| `npm run start` | servir o build de produção |
-| `npm run verify:open-source` | verificar arquivos obrigatórios e segredos/artefatos privados no índice e na árvore atual |
-| `npm run verify:history-clean` | verificar arquivos privados, blobs, mensagens e referências de todo o histórico alcançável |
-| `npm run release:public-tree` | exportar somente os arquivos rastreados e aprovados do índice para um diretório novo |
+| `npm run dev` | Iniciar o Next.js com Turbopack. |
+| `npm run lint` | Executar o ESLint. |
+| `npm run test:systems` | Executar os testes Vitest de contratos, fluxos e integrações simuladas. |
+| `npm run build` | Compilar o Next.js e gerar `public/sitemap.xml` e `public/robots.txt`. |
+| `npm run start` | Servir a compilação local de produção. |
+| `npm run setup:security` | Configurar os hooks sem reinstalar dependências. |
+| `npm run test:security` | Testar as proteções de publicação em ambientes locais descartáveis. |
+| `npm run verify:open-source` | Verificar a árvore de trabalho e o conteúdo do índice Git. |
+| `npm run verify:history-clean` | Verificar o histórico alcançável e os metadados Git. |
+| `npm run release:public-tree` | Exportar o conteúdo aprovado do índice para um diretório novo fora do repositório, sem publicá-lo. |
 
-A suíte Vitest usa dados em memória e provedores simulados. Cobre schemas, serialização segura do quiz, notas ENEM, fingerprint idempotente, mapeamento persistido, concorrência, cancelamento de consultas/manutenção e fallback controlado do OCR. Mudanças não triviais nesses sistemas devem passar por `npm run test:systems`, `npm run lint`, build e QA do fluxo afetado.
+## Arquitetura
 
-## Estrutura do repositório
+O [App Router do Next.js 16](app/) reúne páginas React 19 e [Route Handlers](app/api/)
+no mesmo projeto TypeScript. A interface usa Tailwind CSS e
+[tokens semânticos](app/styles/tokens.css) no tema exclusivamente escuro.
+Navegador e servidor compartilham [contratos Zod](lib/contracts/).
 
-```text
-app/                    páginas, layouts e Route Handlers do App Router
-app/_components/home/   seções exclusivas da página inicial, como Server Components
-app/api/                APIs ativas da aplicação
-app/components/         componentes de layout, privacidade e funcionalidades
-app/redacao/            workflow, apresentação e componentes locais da redação
-app/questoes/           interface, workflow e cliente da API de questões
-app/styles/             tokens e estilos do sistema visual dark
-lib/auth/               autenticação, contexto, perfil, segurança e validação
-lib/ai/                 integrações padrão com Groq e Gemini
-lib/contracts/          contratos Zod e tipos neutros compartilhados
-lib/db/                 cliente server-side, repositórios e utilitários de consulta
-lib/client/             recuperação de rascunhos, erros, requisições e disponibilidade no navegador
-lib/server/             regras server-only, autorização admin, segurança de APIs e importação de notícias
-lib/server/ai/           runtime textual e validação de saídas estruturadas
-lib/server/essay/        geração e correção canônicas de redação
-lib/server/quiz/         geração e tentativas canônicas de questões
-lib/supabase/           clientes SSR/browser e atualização de sessão
-public/                 assets, verificações, robots, manifest e sitemap
-scripts/                verificações e geração da árvore de release
-supabase/migrations/    histórico local do schema
-types/                  tipos compartilhados e tipos gerados do Supabase
-tests/systems/          testes focados dos contratos e fluxos canônicos
-```
+- **Identidade e acesso.** O Supabase Auth mantém a sessão por cookies. O servidor
+  verifica o usuário e a autorização para cada operação protegida. Como o cliente
+  administrativo ignora as políticas de segurança por linha (RLS), o servidor
+  restringe os dados ao titular ou à permissão administrativa aplicável.
+- **Estudo.** Após verificar a sessão e os limites de frequência, a API recupera
+  envios já registrados antes de consultar o plano ou chamar a IA. Na
+  [redação](lib/server/essay/), o `submissionId` identifica o texto e o tema. No
+  [simulado](lib/server/quiz/), o `requestId` identifica a solicitação para um
+  conjunto de disciplinas. Alterar esses dados e reutilizar o ID gera conflito.
+  O servidor valida as respostas estruturadas da IA antes de gravá-las.
+- **Notícias.** A [administração](app/noticias/admin/) exige uma conta autorizada
+  para importar e moderar artigos. A [consulta pública](lib/db/repositories/news.ts)
+  filtra o acervo pelo estado de aprovação.
+- **Pagamentos.** O Stripe Checkout processa doações e assinaturas. O
+  [webhook compartilhado](app/api/doacao/webhook/route.ts) verifica a assinatura
+  sobre o corpo original e usa uma operação atômica para evitar processamento
+  duplicado. A contratação do Max e o portal exigem e-mail confirmado.
+  O acesso ao Max depende do estado e da validade da assinatura no banco.
 
-Componentes exclusivos de uma página ficam próximos dela; `app/components/` reúne componentes compartilhados. A redação mantém tema, checklist e ícones em `app/redacao/_components/`, helpers de apresentação em `essay-presentation.ts` e carrega o envio de foto separadamente com `next/dynamic`. Questões concentra estado, persistência e envio em `use-quiz-workflow.ts`, e HTTP/validação de respostas em `quiz-api.ts`. Helpers privilegiados em `lib/server/` usam `server-only` e são importados diretamente pelos módulos que os utilizam.
+### Banco de dados
 
-`node_modules/`, `.next/` e `.vercel/` são artefatos locais gerados; o ESLint ignora os builds locais da CLI da Vercel. O cache incremental do TypeScript fica em `.next/cache/typescript/tsconfig.tsbuildinfo`. Capturas de tela de desenvolvimento ficam em `.local/screenshots/`, e metadados locais de branches do Supabase em `supabase/.branches/`; esses caminhos não são versionados. As capturas também são excluídas do deploy.
+As [migrações SQL](supabase/migrations/) registram a evolução do PostgreSQL.
+Para uma base descartável, `npm run db:local` cria uma pilha Supabase isolada,
+executa os pré-requisitos de desenvolvimento em `supabase/development/` e
+aplica o histórico versionado. `npm run test:database` repete a inicialização
+em uma porta própria e verifica uma base vazia e uma base legada representativa.
+Esses arquivos são auxiliares locais e não devem ser enviados para um banco
+remoto. Use uma base sem dados de produção.
+Os [tipos gerados](types/supabase.ts) descrevem a interface esperada pelo código.
 
-`next.config.ts` aplica `outputFileTracingExcludes` a todas as rotas para excluir arquivos privados do tracing. Na publicação prebuilt, essas regras são complementadas pela inspeção dos artefatos e pela remoção de arquivos locais de ambiente, de suas referências e de diagnósticos locais do pacote isolado. O build standalone da CLI da Vercel usa variáveis de produção; os links, os aliases de funções e os aliases de dependências externas em `filePathMap` são preservados e verificados dentro do pacote. Quando necessário, o preparo recompõe aliases usando somente arquivos já incluídos pelo tracing. As credenciais de runtime vêm do ambiente da Vercel. O QA anterior e posterior à promoção inclui páginas de estudo, APIs protegidas, feed de notícias, artigos existentes e artigo inexistente com 404.
+Em um ambiente existente, aplique as migrações versionadas antes de uma versão
+da aplicação que dependa delas.
+A [migração de cinco alternativas](supabase/migrations/20261031081128_five_choice_quizzes.sql)
+adiciona a função usada na seleção de novas questões e preserva a compatibilidade
+com tentativas de quatro alternativas. O banco corrige o simulado com base na
+tentativa emitida e recalcula as estatísticas por gatilhos. A manutenção de
+catálogos e registros temporários ocorre sob demanda.
 
-## Áreas e rotas principais
+### Implantação
 
-| Área | Interface | Backend |
-| --- | --- | --- |
-| Autenticação | `/login`, `/register`, `/forgot-password`, `/reset-password` | `/auth/callback` e Supabase Auth |
-| Redação | `/redacao`, `/resultados/[id]` | `POST /api/gerar-tema`, `POST /api/corrigir`, `POST /api/ocr`; o resultado é carregado no Server Component |
-| Questões | `/questoes` | `POST /api/questoes` cria a tentativa e `PATCH /api/questoes` corrige/persiste no servidor |
-| Notícias | `/noticias`, `/noticias/[slug]`, `/noticias/pesquisa`, `/noticias/admin` | rotas sob `/api/noticias`, além de moderação, importação e destaques |
-| Conta | `/conta`, `/conta/editar` | `/api/conta/dados`, `/api/conta/recalcular`, `/api/conta/excluir`, `/api/perfil` |
-| Plano Max | `/planos`, gerenciamento também em `/conta` | `/api/assinatura/status`, `/api/assinatura/checkout`, `/api/assinatura/portal` |
-| Doações | `/doacao`, `/doacao/sucesso` | `/api/doacao/checkout`, `/api/doacao/webhook` |
+- Verifique se a hospedagem suporta Node.js e os prazos `maxDuration` das rotas
+  de estudo. Disponibilize os valores públicos na compilação e os segredos no
+  ambiente de execução. Revise os artefatos antes de publicá-los.
+- Confira o domínio em [site.ts](lib/constants/site.ts) e na [configuração do sitemap](next-sitemap.config.js).
+  O [proxy](proxy.ts) redireciona do domínio anterior apenas requisições `GET` e
+  `HEAD` de [conteúdo público permitido](lib/contracts/site-routing.ts).
+  Autenticação, estudo e pagamentos mantêm a origem da sessão. Na Vercel, a
+  validação de origem também considera `VERCEL_URL` e `VERCEL_PROJECT_PRODUCTION_URL`.
+- Configure o Stripe para enviar os eventos de [doações](lib/server/donations.ts)
+  e [assinaturas](lib/server/subscriptions.ts) a `/api/doacao/webhook`. Verifique
+  se o preço configurado coincide com a [oferta exibida](lib/constants/subscriptions.ts).
 
-O Max custa R$ 10,00 por mês e oferece um teste único de 7 dias para usuários elegíveis. A elegibilidade e o acesso são validados no backend; o webhook compartilhado em `/api/doacao/webhook` sincroniza tanto doações quanto assinaturas.
+## Privacidade e colaboração
 
-Na exclusão de uma conta, o app remove primeiro tentativas de quiz, redações, simulados e analytics pertencentes ao usuário e só então exclui o usuário no Supabase Auth. Essa ordem preserva a limpeza de dados mesmo com foreign keys históricas que usam `ON DELETE SET NULL`.
+A correção envia o texto à Groq. No OCR, o servidor envia a imagem ao Gemini e a
+aplicação não salva a foto no rascunho nem no banco. O servidor registra eventos
+operacionais de estudo. A [telemetria opcional](app/components/privacy/ConsentAwareTelemetry.tsx)
+do navegador só ativa Vercel Analytics e Speed Insights com consentimento,
+quando `NODE_ENV` é `production` e `VERCEL` é `1`. Consulte a política em `/privacidade`.
 
-## Supabase e operação
+Consulte o [guia de contribuição](CONTRIBUTING.md) para validação e publicação.
+Relate vulnerabilidades em privado conforme a [política de segurança](SECURITY.md).
+Os [registros de QA](docs/) descrevem verificações de versões anteriores.
 
-- Migrations em `supabase/migrations/` são a fonte local de verdade do schema.
-- O histórico local está reconciliado com o remoto; não use `migration repair`, reescrita do histórico ou `db reset` em produção.
-- Os tipos gerados pelo Supabase ficam em `types/supabase.ts`.
-- Perfil e conta mantêm autorização nos Route Handlers e persistência em `lib/db/repositories/`; helpers internos são marcados com `server-only`. Renovação de sessão preserva os headers de cache emitidos pelo Supabase SSR.
-- O snapshot remoto antigo foi removido; não recrie snapshots paralelos às migrations.
-- `quiz_attempts` e `quiz_attempt_questions` guardam por 24 horas a seleção canônica entregue ao usuário. O browser nunca recebe `isCorrect` ou explicações antes da finalização; o servidor calcula a correção a partir do catálogo, e retries retornam o mesmo `quiz_result`.
-- Novos simulados usam cinco alternativas, de A a E, com uma única resposta correta. A migração `20261031081128_five_choice_quizzes.sql` deve preceder a atualização do aplicativo: adiciona a seleção do catálogo por quantidade de alternativas e mantém a RPC anterior com quatro opções durante o rollout. Tentativas já emitidas e resultados históricos preservam suas alternativas e notas originais.
-- Questões reutilizáveis têm fingerprint normalizado, validação estrutural e retenção de 30 dias quando não estão referenciadas. O Free reaproveita o catálogo controlado; o Max recebe conteúdo novo, persistido com deduplicação atômica.
-- Temas Free são compartilhados e balanceados; temas Max são privados e vinculados ao usuário. Ambos expiram do catálogo após 7 dias, enquanto o snapshot histórico em `essay_results` permanece preservado.
-- Correções usam `submissionId` e fingerprint da entrada. Repetições retornam o resultado ou a mesma rejeição por fuga ao tema; colisões de conteúdo são recusadas. Novas notas por competência aceitam somente 0, 40, 80, 120, 160 ou 200 e precisam somar a nota total.
-- Estatísticas de redação e quiz são recalculadas por triggers transacionais; questões sem resposta não entram no denominador da taxa de acerto.
-- Limpeza de `rate_limits`, `analytics_events`, `cached_themes`, tentativas, questões sem referência e claims de redação ocorre em janelas controladas por uma RPC de manutenção.
-- `20261008050718_fix_maintenance_timestamp_throttle.sql` corrige a leitura do horário da manutenção: aceita valores antigos com `T` ou espaço, trata datas inválidas e grava os novos valores em ISO UTC. A RPC preserva o lock transacional, as janelas de execução, as retenções e o acesso exclusivo do servidor; não altera snapshots históricos nem a assinatura tipada.
-- Rate limit, incremento de temas, destaques e claims de webhooks Stripe usam operações atômicas restritas a `service_role`.
-- Destaques de notícias são recalculados após moderação ou quando estão vazios ou vencidos.
-
-## Segurança e publicação open source
-
-- Nunca exponha tokens, service-role keys, chaves Stripe/IA, arquivos `.env`, pulls da Vercel ou configurações locais de agentes e editores.
-- Vulnerabilidades não devem ser abertas em issues públicas; siga [SECURITY.md](./SECURITY.md).
-- Antes de publicar, rotacione qualquer segredo que possa ter aparecido em arquivos locais ou no histórico. A proteção contra senhas vazadas do Supabase Auth deve ser ativada quando o projeto sair do plano Free.
-- `npm run verify:open-source` valida a árvore atual e os blobs staged; corrigir um arquivo sem atualizar o índice não torna o commit seguro.
-- `npm run verify:history-clean` verifica todo o histórico alcançável, incluindo conteúdo e metadados. Qualquer falha impede publicar aquele histórico.
-- `npm run test:security` exercita essas proteções sem acessar provedores ou credenciais reais. A CI executa os testes e ambos os verificadores.
-- `npm install` prepara os hooks locais de commit e push quando não há configuração anterior; `npm run setup:security` repete a instalação. Hooks alheios são preservados e precisam integrar os verificadores manualmente. O hook de push verifica também os commits propostos, antes do envio; a CI complementa essa barreira.
-- Instruções locais de agentes (`AGENTS.md` e variantes), configurações de editores/MCP, arquivos de ambiente e relatórios privados ficam fora do Git, do deploy e da exportação pública. `.env.example` contém somente placeholders.
-- `npm run release:public-tree` exporta o snapshot rastreado do índice: faça stage apenas dos arquivos aprovados. Arquivos não rastreados e mudanças unstaged não são copiados; o destino precisa ser novo e não pode estar dentro do projeto.
-- Caso uma credencial seja exposta, siga [SECURITY.md](./SECURITY.md): a remoção de arquivos não substitui sua invalidação no provedor. Qualquer limpeza excepcional de histórico precisa preservar trabalho local, limitar as referências alteradas e verificar novamente o remoto.
-
-## Documentação mantida
-
-- [CONTRIBUTING.md](./CONTRIBUTING.md): setup, validação e regras para contribuições
-- [SECURITY.md](./SECURITY.md): reporte de vulnerabilidades e tratamento de segredos
-- [FRONTEND_INVENTORY.md](./FRONTEND_INVENTORY.md): inventário técnico das rotas, APIs e módulos atuais
-
-## Licença
-
-Distribuído sob a licença MIT. Consulte [LICENSE](./LICENSE).
+Distribuído sob a [licença MIT](LICENSE).

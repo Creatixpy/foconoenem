@@ -1,177 +1,128 @@
 # Refatoração de redações e questões
 
-O lote organiza os fluxos de estudo sem mudar os formatos das APIs, planos,
-provedores ou critérios de nota. A correção continua sendo
-canônica por `submissionId` e fingerprint; simulados preservam `requestId`,
-`attemptId` e o primeiro snapshot de respostas. Rascunhos mantêm o isolamento
-por usuário/origem, o descarte no logout explícito e a recuperação após falhas.
+Registro histórico de 08/10/2026, incorporado em `65630db`. A revisão separou
+interface, orquestração e persistência sem alterar contratos públicos, planos,
+provedores, dependências ou critérios de nota. As verificações locais, os testes
+com respostas controladas e as observações de produção têm escopos distintos.
+Os resultados abaixo não identificam a versão hoje em produção.
 
-## Organização e execução
+## Decisões de arquitetura
 
-| Área | Alteração |
+| Fluxo | Decisão e motivo |
 | --- | --- |
-| Redação no navegador | Tema, checklist e ícones ficam em componentes locais; helpers puros concentram mensagens e estados de apresentação. O envio de foto tem carregamento separado com `next/dynamic`. |
-| Questões no navegador | A página compõe a interface; `use-quiz-workflow.ts` controla draft/navegação/envio e `quiz-api.ts` valida respostas HTTP antes de persistir estado. |
-| Redação no servidor | `themes.ts` resolve temas e textos de apoio, `result.ts` monta o snapshot histórico, `errors.ts` compartilha erros e `service.ts` orquestra claim, análise e persistência. Replays não carregam assinatura/runtime de IA. |
-| Questões no servidor | Replays recuperam a tentativa antes de carregar o runtime. Novas tentativas leem plano e catálogo em paralelo. O helper de concorrência admite duas disciplinas, para novos trabalhos na primeira falha e aguarda os que já começaram. |
-| Banco | Repositórios aplicam cancelamento de 8s por consulta/RPC; recuperação de tentativa usa 4s por consulta. Persistência canônica e snapshots continuam transacionais. |
-| Manutenção e métricas | `after()` retira limpeza de claims e catálogo/tentativas do caminho da resposta, junto dos eventos de geração de tema e correção. RPC de manutenção e auditoria compartilham 8s; inserção de analytics tem 4s. |
-| Janela de manutenção | Uma nova migration corrige a leitura de timestamps antigos com `T` ou espaço, trata datas inválidas e grava ISO UTC, preservando lock, intervalos, retenções e snapshots históricos. |
-| Catálogo de temas | A limpeza permanece antes da seleção, em paralelo ao runtime, porque a seleção canônica depende da remoção dos temas vencidos. |
-| OCR | Requisição já cancelada não inicializa o provedor nem dispara fallback; retries internos do SDK permanecem desativados e cada modelo tem prazo de 25s. |
-| Vercel | Route Handlers de estudo declaram Node.js e `maxDuration`: correção 180s, tema 120s, questões 300s e OCR 120s. Artefatos `.vercel/` são ignorados pelo ESLint. |
+| Redação | Separar a apresentação do estado do editor e carregar o envio de fotos sob demanda com `next/dynamic`. Resolver o tema pelo proprietário e salvar a versão usada na correção. O mesmo `submissionId` e conteúdo recuperam o resultado ou a justificativa de fuga ao tema sem outra análise. |
+| Simulado | Separar [estado e envio](../app/questoes/use-quiz-workflow.ts) da [validação HTTP](../app/questoes/quiz-api.ts). Recuperar a tentativa por `requestId` antes de carregar a assinatura ou chamar a IA. Repetir a finalização com o mesmo `attemptId` e as respostas do primeiro envio. |
+| Geração de questões | Ler plano e catálogo em paralelo para novas tentativas. Gerar até duas disciplinas por vez, parar de agendar na primeira falha e aguardar as operações iniciadas. Usar os IDs devolvidos pelo banco após a deduplicação. |
+| Banco | Preservar a gravação transacional dos resultados. Limitar consultas e chamadas de função a 8 s nos repositórios de estudo, com 4 s por consulta de recuperação de tentativa. |
+| Manutenção | Usar `after()` para limpar registros de envio, questões e tentativas e gravar eventos de geração de tema e correção. A manutenção e sua auditoria compartilhavam 8 s. A inserção de eventos tinha 4 s. |
+| Temas | Executar a limpeza em paralelo à consulta do plano e antes da seleção, para evitar reutilizar temas vencidos. |
+| OCR | Interromper requisições canceladas antes de chamar outro modelo. Cada modelo tinha 25 s e uma tentativa, sem repetições internas do SDK. |
 
-Os limites de função acomodam os caminhos de IA já existentes; não aumentam o
-orçamento global de duas tentativas da IA textual nem a quantidade de tentativas
-por modelo OCR. Não houve atualização de dependências. A migration corretiva de
-manutenção foi aplicada pelo Supabase MCP e registrada em
-`supabase/migrations/20261008050718_fix_maintenance_timestamp_throttle.sql`.
+Na geração estruturada de texto, o limite de duas chamadas valia para cada
+operação de geração. Uma correção com tema manual podia gerar os textos de apoio
+e depois analisar a redação. Os prazos das funções HTTP abrangiam essas etapas.
 
-## Verificações concluídas
+## Verificações locais
 
-| Comando | Resultado |
+Os totais abaixo são da execução de estudo. A mesma revisão inclui o
+[registro da integração do banco](database-refactor-qa.md), que relata uma
+execução de escopo maior. Os totais não devem ser somados.
+
+| Comando | Resultado registrado |
 | --- | --- |
-| `npm run test:systems` | 102 testes passaram em 11 arquivos, usando dados em memória e provedores simulados. |
-| `npm run lint` | Passou. |
-| `npm run build` | Passou com Next.js 16.2.6, verificação de TypeScript e geração do sitemap com domínio canônico. |
-| `npm run test:security` | 16 testes passaram. |
-| `npm run verify:open-source` | Passou para a árvore atual. |
-| `npm run verify:history-clean` | Passou. |
-| `vercel build --prod` | Passou com Vercel CLI 54.20.1 e Next.js 16.2.6, gerando `.vercel/output`. |
-| `vercel build --prod --standalone` | Build final de publicação passou, incluindo `npm run build` e verificação de TypeScript; o lint também passou após a configuração do tracing. |
+| `npm run test:systems` | Passaram 102 testes em 11 arquivos com dados em memória e provedores simulados. |
+| `npm run lint` | Passou, inclusive após os ajustes de rastreamento de arquivos. |
+| `npm run build` | Passou com Next.js 16.2.6, verificação de tipos e sitemap no domínio canônico. |
+| `npm run test:security` | Passaram 16 testes. |
+| `npm run verify:open-source` e `npm run verify:history-clean` | Passaram para a árvore, o índice e o histórico examinados. |
+| `vercel build --prod` | A Vercel CLI 54.20.1 gerou `.vercel/output` com Next.js 16.2.6. |
+| `vercel build --prod --standalone` | A compilação final passou, incluindo `npm run build` e a verificação de tipos. |
 
-A cobertura nova verifica replay de correções sem runtime, rejeições reutilizáveis
-por fuga ao tema, colisões, resolução de tema por proprietário, recuperação da
-tentativa sem gabarito, política Free/Max, deduplicação canônica, duas gerações
-concorrentes, interrupção de novos jobs na falha, snapshot de resultado,
-cancelamento de RPC/analytics/auditoria e cancelamento/fallback do OCR.
+A cobertura incluiu reutilização de resultados sem IA, colisões de identificadores,
+titularidade dos temas, tentativas sem gabarito, regras dos planos, deduplicação,
+concorrência, interrupção após falha e integridade dos resultados. Também foram
+testados o cancelamento de consultas, métricas e auditorias e a troca de modelo
+no OCR.
 
-## Validação com a CLI da Vercel
+### Servidor local da Vercel
 
-O build local de produção passou. A inspeção dos artefatos gerados confirmou
-runtime `nodejs22.x` e `maxDuration` de 180s para `/api/corrigir`, 120s para
-`/api/gerar-tema`, 300s para `/api/questoes` e 120s para `/api/ocr`.
-Essa etapa validou o build local antes da publicação de produção registrada abaixo.
+Os artefatos daquela compilação indicavam `nodejs22.x`. Os valores de
+`maxDuration` eram 180 s para `/api/corrigir`, 120 s para `/api/gerar-tema`,
+300 s para `/api/questoes` e 120 s para `/api/ocr`.
 
-O servidor foi iniciado com
-`vercel dev --local-config <arquivo-json-temporário> --listen 127.0.0.1:4174`.
-Passaram nove verificações HTTP de acesso público e barreiras de
-autenticação/origem:
+O servidor local da CLI recebeu inicialmente respostas 403 para a própria origem.
+As variáveis de desenvolvimento do projeto vinculado substituíam os valores
+locais de `SITE_URL` e `NEXT_PUBLIC_SITE_URL`. Um arquivo de configuração
+temporário externo ao repositório alinhou ambas à origem do proxy local, sem
+mudar a validação da aplicação. Com `vercel dev`, passaram nove verificações.
 
-| Requisição | Resultado |
+| Requisição | Resultado local |
 | --- | --- |
-| `GET /` | `200`. |
-| `GET /redacao` e `GET /questoes`, sem sessão | `307` para login. |
-| `POST /api/corrigir`, `/api/gerar-tema`, `/api/ocr` e `/api/questoes`, sem sessão | `401 not_authenticated`, com `Origin: http://127.0.0.1:4174` e `Sec-Fetch-Site: same-origin`. |
-| `PATCH /api/questoes`, sem sessão | `401 not_authenticated`, com `Origin: http://127.0.0.1:4174` e `Sec-Fetch-Site: same-origin`. |
-| `POST /api/corrigir` com `Origin` externo | `403 forbidden_origin`. |
+| `GET /` | 200 |
+| `GET /redacao` e `GET /questoes` sem sessão | 307 para login |
+| POST sem sessão em `/api/corrigir`, `/api/gerar-tema`, `/api/ocr` e `/api/questoes` | 401 com `not_authenticated` e origem local válida |
+| `PATCH /api/questoes` sem sessão | 401 com `not_authenticated` |
+| `POST /api/corrigir` com origem externa | 403 com `forbidden_origin` |
 
-Na execução inicial, o projeto vinculado carregava valores de desenvolvimento
-remotos para `SITE_URL` e `NEXT_PUBLIC_SITE_URL`, substituindo a origem local
-fornecida ao processo. Isso causou `403` para requisições do próprio localhost.
-A configuração JSON temporária, fora do repositório, definiu explicitamente ambas
-as variáveis com a origem do proxy local; os nove checks passaram com `Origin`
-real. Nenhuma configuração do aplicativo ou regra de validação de origem precisou
-ser alterada. Esses testes verificam as barreiras HTTP e não demonstram um fluxo
-autenticado completo pelo proxy da CLI.
+### Navegador com respostas controladas
 
-## Configuração do build de publicação
+Passaram 21 cenários em navegador isolado com os componentes do projeto,
+autenticação simulada e respostas controladas.
 
-`next.config.ts` aplica `outputFileTracingExcludes` globalmente para arquivos
-privados. A publicação prebuilt complementa as exclusões do tracing com inspeção
-dos artefatos e remoção de arquivos locais de ambiente, de suas referências e de
-diagnósticos locais do pacote isolado. Credenciais de runtime continuam fornecidas
-pelo ambiente da Vercel.
-
-A preparação usou `vercel build --prod --standalone` com variáveis de produção.
-O build final e a revisão dos artefatos passaram. O pacote isolado preservou seus
-links e os aliases de funções e de dependências externas em `filePathMap`.
-O preparo recompôs aliases de dependências externas usando apenas arquivos já
-incluídos pelo tracing. As referências restantes foram verificadas dentro do
-pacote, sem criar outra função ou alterar a implementação de runtime.
-
-## Publicação de produção
-
-Em 08/10/2026, o pacote prebuilt foi publicado com Vercel CLI 54.20.1 por
-`vercel deploy --prebuilt --prod --skip-domain --yes` e promovido com
-`vercel promote`. A inspeção da CLI confirmou estado `READY`, destino
-`production` e o domínio canônico [aproviaedu.vercel.app](https://aproviaedu.vercel.app)
-apontando para a nova publicação.
-
-Na publicação final, passaram 17 checks HTTP antes da promoção e 17 no domínio
-público após a promoção:
-
-| Requisição no domínio canônico | Resultado |
+| Grupo | Cobertura |
 | --- | --- |
-| `GET /`, `/login`, `/sitemap.xml` e `/robots.txt` | `200`. |
-| `GET /redacao` e `/questoes`, sem sessão | `307` para login. |
-| `POST /api/corrigir`, `/api/gerar-tema`, `/api/ocr` e `/api/questoes`, sem sessão | `401 not_authenticated` com origem canônica. |
-| `PATCH /api/questoes`, sem sessão | `401 not_authenticated` com origem canônica. |
-| `POST /api/corrigir` com `Origin` externo | `403 forbidden_origin`. |
-| `GET /noticias` e três artigos existentes | `200`. |
-| `GET` de artigo inexistente | `404`. |
+| Redação, 12 cenários | Sete fluxos de tema, editor, correção, rascunho e OCR, além de cinco larguras (320, 390, 768, 1024 e 1440 px) com avaliação pelo axe. |
+| Redação, 4 cenários complementares | Troca de usuário, sessão e logout, rascunhos antigos ou corrompidos, proteção ao sair, nova tentativa de OCR após 429, orientação horizontal, redistribuição de conteúdo e fontes de pelo menos 16 px nos campos. |
+| Questões, 5 cenários | Teclado e revisão, resposta perdida com PATCH idêntico após recarregar sem novo POST, erros 404 e 410, sessão e troca de usuário. |
 
-Após os 17 checks, a consulta de logs filtrada exclusivamente pela publicação
-final retornou zero registros de nível `error` na janela de uma hora, com limite
-de 100 registros. Esse resultado se restringe à janela e ao filtro consultados.
+Nos 12 cenários iniciais de redação e nos cinco de questões, não houve erros
+JavaScript registrados. Nos quatro complementares, as asserções passaram sem
+coleta global de erros do console.
 
-Esses checks confirmam a publicação, o conteúdo público, a leitura de notícias
-e as barreiras HTTP.
-Não exercitam correção, geração ou gravações de um usuário autenticado.
+## Correção da janela de manutenção
 
-## QA em navegador com respostas controladas
+A função de manutenção reconhecia datas com `T`, mas gravava a saída de
+`timestamptz::text` com espaço entre data e hora. O último horário podia ser
+ignorado e a limpeza podia se repetir em cada chamada. A
+[migração corretiva](../supabase/migrations/20261008050718_fix_maintenance_timestamp_throttle.sql)
+aceita ambos os separadores, trata valores inválidos e grava a data em UTC no
+formato ISO com precisão de microssegundos. A assinatura da função e os tipos
+do Supabase permaneceram iguais.
 
-Passaram 21 cenários em navegador isolado, usando os componentes do projeto,
-autenticação simulada e respostas de API controladas. O ambiente de QA não
-adiciona dependências ao aplicativo.
+Os testes em PostgreSQL 16.15 isolado, com dados descartáveis, confirmaram os
+intervalos e critérios de retenção das seis tarefas, a leitura dos formatos
+antigos e inválidos, as permissões, a reversão de transações e a preservação
+dos resultados históricos. Em 12 sessões simultâneas, uma executou a tarefa e
+as outras 11 respeitaram a janela.
 
-| Área | Cenários verificados |
-| --- | --- |
-| Redação | 12 cenários: sete fluxos de tema/editor/correção/rascunho/OCR e cinco larguras de 320, 390, 768, 1024 e 1440px, com verificação automatizada de acessibilidade pelo axe. |
-| Redação complementar | Quatro cenários: usuário/sessão/logout; rascunhos antigos ou corrompidos e proteção ao sair; retry OCR com a mesma foto após 429; orientação horizontal, reflow e fonte de campo com pelo menos 16px. |
-| Questões | Cinco cenários: teclado/navegação/confirmação; finalização com resposta perdida e reload enviando PATCH idêntico sem novo POST; 404; 410; sessão/usuário/logout. |
+Na operação remota registrada, foram revisados o esquema, as políticas de
+segurança por linha e as permissões de dez tabelas, a unicidade de
+`configuracoes.chave` e o histórico de migrações. A aplicação via Supabase MCP
+alterou somente a função. A conferência posterior encontrou o corpo revisado,
+`SECURITY DEFINER`, `search_path` vazio e execução restrita a `postgres` e
+`service_role`. O histórico anterior foi preservado e os diagnósticos não
+indicaram novos problemas. Nenhum teste de escrita ou limpeza foi executado no
+banco remoto.
 
-Nos 12 cenários iniciais de redação e nos cinco de questões não houve erros
-JavaScript registrados. Os quatro cenários complementares passaram suas
-asserções, mas não coletaram globalmente os erros de console.
+## Publicação registrada em 08/10/2026
 
-## Limites da validação
+Após a compilação com as [exclusões do Next.js](../next.config.ts), a revisão
+do pacote isolado levou à remoção de arquivos locais de ambiente, referências
+a eles e diagnósticos. A preparação preservou os links e os aliases de funções
+e dependências em `filePathMap`. As referências externas foram recompostas
+apenas com arquivos já incluídos no rastreamento.
 
-Não foram testados login real, persistência remota autenticada ou chamadas reais
-de Groq/Gemini. A compilação, os testes HTTP da CLI, o QA com respostas
-controladas e a suíte com provedores simulados não estabelecem que esses serviços
-funcionem em produção. A validação PostgreSQL abaixo usa fixtures isoladas; não
-acionou limpeza de dados remotos.
+A CLI publicou o pacote pré-compilado sem atribuir o domínio e depois o promoveu.
+A inspeção registrou `READY`, destino `production` e o domínio canônico
+[aproviaedu.vercel.app](https://aproviaedu.vercel.app) apontando para essa versão.
 
-## Correção e validação de banco
+Passaram 17 verificações HTTP antes da promoção e outras 17 no domínio público
+após a promoção. Foram repetidos os nove casos da tabela local com a origem
+correspondente. Os demais cobriram `/login`, `/sitemap.xml`, `/robots.txt`,
+`/noticias` e três artigos existentes (200), além de um artigo inexistente (404).
+A consulta de logs dessa publicação, limitada a 100 registros em uma janela de
+uma hora, não retornou entradas de nível `error`.
 
-A inspeção confirmou na função remota o mesmo problema da definição histórica:
-`previous_run` só era reconhecido com `YYYY-MM-DDT`, enquanto a função gravava
-`current_run::text`, cujo formato usa espaço entre data e hora. Assim, o horário
-gravado deixava de ser reconhecido e a limpeza podia rodar em cada chamada.
-
-`20261008050718_fix_maintenance_timestamp_throttle.sql` foi aplicada com
-`apply_migration` pelo Supabase MCP. A função agora aceita ambos os separadores,
-recupera datas inválidas sem bloquear permanentemente a manutenção e grava ISO
-em UTC com precisão de microssegundos. A migration histórica foi preservada.
-
-Antes da aplicação foram inspecionados schema, RLS e grants de dez tabelas,
-a unicidade de `configuracoes.chave` e o histórico de migrations. Após a aplicação,
-o corpo remoto correspondeu exatamente ao candidato revisado e o histórico
-anterior permaneceu intacto. Foram confirmados `SECURITY DEFINER`, `search_path`
-vazio e execução restrita a `postgres`/`service_role`, sem acesso de `anon` ou
-`authenticated`. A assinatura da função não mudou, dispensando alteração de
-`types/supabase.ts`. Os advisors não apresentaram novos apontamentos.
-
-Os testes de banco passaram em PostgreSQL 16.15 isolado, sem dados de produção:
-
-| Verificação | Resultado |
-| --- | --- |
-| Seis tarefas de manutenção | Intervalos e predicados de retenção preservados. |
-| Timestamps antigos e inválidos | Valores com `T` ou espaço reconhecidos; valores inválidos tratados; novas gravações em ISO UTC. |
-| Transação e permissões | Rollback e ACL verificados. |
-| Snapshots de resultados | Histórico preservado durante a manutenção das fixtures. |
-| Concorrência | Em 12 sessões simultâneas, uma executou a tarefa e 11 respeitaram a janela de execução. |
-
-A operação remota alterou somente a função. Nenhum teste com DML ou chamada de
-limpeza foi executado no banco remoto.
+Essas observações confirmaram o conteúdo público, a leitura de notícias e as
+barreiras HTTP naquela versão. Não cobriram login real, gravação autenticada
+de resultados ou chamadas reais à Groq e ao Gemini.

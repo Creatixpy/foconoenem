@@ -1,54 +1,69 @@
-# Security Policy
+# Security policy
 
-## Reporting a Vulnerability
+## Reporting a vulnerability
 
-Do not open a public issue for vulnerabilities or exposed credentials.
+Report vulnerabilities and exposed credentials privately to `creatixpy@gmail.com`.
+Do not open a public issue or pull request. Identify the affected route, API
+or component, reproduction steps and expected impact. Use synthetic data for
+examples. Omit credentials, personal information and student work.
 
-Send reports to `creatixpy@gmail.com` with:
+## Secret handling
 
-- affected route, API, or component
-- steps to reproduce
-- expected impact
-- any safe proof of concept that does not expose user data
+- Store secrets only in the deployment platform's secret store or ignored
+  environment files readable only by their owner. Never expose Supabase tokens,
+  service-role keys, provider credentials or Stripe and webhook secrets in Git,
+  `NEXT_PUBLIC_` variables, client bundles, logs or command arguments.
+- Keep environment files, Vercel downloads, private keys, local agent instructions,
+  editor and MCP settings, diagnostics and logs out of commits, exports and
+  deployments. Use placeholders only in [.env.example](.env.example), including admin lists.
+- Inspect prebuilt artifacts separately. [Git ignore rules](.gitignore),
+  [Vercel exclusions](.vercelignore) and [Next.js tracing rules](next.config.ts)
+  cover different inputs.
+- Keep GitHub secret scanning and push protection enabled where available. Enable
+  leaked password protection in Supabase Auth as soon as the project plan permits it.
 
-## Secret Handling
+## Local hooks
 
-Never commit `.env.local`, Vercel pulls, Supabase access tokens, Stripe keys, AI provider keys, webhook secrets, or service-role keys.
+With lifecycle scripts enabled, `npm ci` and `npm install` run the
+[installer](scripts/install-security-hooks.mjs) through `prepare`.
+`npm run setup:security` runs it separately. The installer skips directories
+without a matching Git worktree. It stops on conflicting hooks or a custom
+`core.hooksPath` and preserves that setup. Integrate the checks there manually,
+preserving the pre-push input stream.
 
-If any secret is exposed, rotate it in the provider dashboard before making the repository public and verify the replacement is only stored in the deployment platform or local ignored files.
+- [Pre-commit](.githooks/pre-commit) checks the working tree and index.
+- [Pre-push](.githooks/pre-push) repeats that check and scans reachable history
+  plus the revisions and ref names proposed for transfer.
 
-## Preventing Publication of Private Data
+## Publication checks
 
-- Keep local agent instructions, editor/MCP configurations, diagnostic reports,
-  downloaded environment files and private keys outside version control and
-  deploy artifacts. Use placeholders in `.env.example`, including admin lists.
-- Store runtime credentials only in private environment files or the deployment
-  platform's secret store. Restrict local credential files to their owner.
-- Local commit/push hooks run before objects leave the machine. `npm install`
-  prepares them; `npm run setup:security` installs them explicitly. The installer
-  preserves existing hooks and custom hook directories; integrate checks there
-  manually when installation reports a conflict.
-- Run `npm run test:security`, `npm run verify:open-source` and
-  `npm run verify:history-clean`. The tree check inspects staged blobs as well as
-  files on disk; history checks cover reachable content and metadata. Reports
-  disclose rule names and locations only, never matched values.
-- Public release export uses only approved tracked blobs from the index and
-  rejects private paths and symbolic links. Keep GitHub secret scanning and
-  push protection enabled where available.
+Run all three checks before publication. Stop publication on failure.
+Never suppress a finding or bypass a hook.
 
-## Responding to an Exposure
+| Command | What it checks |
+| --- | --- |
+| `npm run test:security` | Offline regression tests for private paths, secret detection, hooks, history and release exports in disposable repositories. |
+| `npm run verify:open-source` | Required files, private paths, file types and secret patterns in the index and working tree, including non-ignored untracked files. Staged blobs are scanned even after local replacement or deletion. |
+| `npm run verify:history-clean` | Locally reachable Git objects, historical paths, commit and annotated tag metadata, and ref names. Use complete history for publication checks. |
 
-Invalidate exposed credentials at the provider first. Deleting a file or
-rewriting commits does not invalidate copies already downloaded. Keep evidence
-and remediation plans private; never publish secret values in reports, issues,
-comments, diffs or command arguments.
+The [scanner](scripts/public-security.mjs) reports rules and locations without
+printing matched values. Review the exact content as pattern checks can miss
+secrets. The [public export](CONTRIBUTING.md#publication) accepts only approved
+regular files from the index and rejects private paths and symbolic links.
 
-History cleanup requires explicit authorization, preservation of local work,
-an isolated clone and a verified remote reference snapshot. Push only the
-intended branches/tags with explicit SHA leases and re-audit a fresh clone.
-Do not push backup refs or merge the previous contaminated history back in.
+## Responding to an exposure
 
-Pull-request refs, cached views and forks can retain old objects after a branch
-rewrite. Request private GitHub Support assistance when those copies need
-removal, and coordinate new clones with collaborators. Keep any inaccessible
-surface or provider revocation without evidence explicitly unverified.
+1. Revoke or rotate exposed credentials at the provider first, before publication.
+   Verify invalidation and store replacements only in approved private locations.
+   Removing files or rewriting history cannot invalidate downloaded copies.
+2. Keep evidence, backups and remediation plans outside the repository with
+   restricted access. Never include secret values in reports, issues, comments,
+   diffs or command arguments.
+3. Obtain explicit authorization before rewriting history for an incident.
+   Preserve local work and private backups. Use an isolated clone and verify a
+   snapshot of remote refs. Push only authorized branches and tags with explicit
+   SHA leases for each ref. Never push backup refs or merge contaminated history back.
+4. Re-audit a fresh clone and coordinate new clones with collaborators.
+   Pull-request refs, cached views and forks may retain old objects. Seek private
+   GitHub Support assistance for copies requiring removal. Report any inaccessible
+   surface or unconfirmed revocation as unverified.

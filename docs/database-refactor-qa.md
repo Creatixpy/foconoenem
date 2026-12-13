@@ -1,70 +1,72 @@
 # Integração do banco com o site
 
-O lote padroniza clientes, cancelamento e erros de banco, separa persistência
-dos handlers e inclui a refatoração de estudo já preparada na branch. Mantém
-formatos de resposta, isolamento de usuários, planos, claims idempotentes,
-snapshots históricos, drafts e validação de origem.
+Registro histórico de 08/10/2026, incorporado em `65630db`. A refatoração separou
+a persistência dos controladores HTTP e padronizou o uso dos clientes Supabase,
+os prazos de execução e o tratamento de falhas. Os resultados abaixo se referem
+a essa revisão. Para preparar um ambiente hoje, consulte o
+[guia do banco de dados](../README.md#banco-de-dados).
 
-## Critério de cobertura
+## Escopo da refatoração
 
-Não existe uma unidade objetiva para medir código “60% mais limpo”. O critério
-operacional adotado é refatorar pelo menos 60% dos módulos da integração
-existentes na base `d743cb5`, revisando contratos e verificando falhas.
-O percentual mede cobertura; não representa ganho de desempenho, remoção de
-60% das linhas ou reescrita de todo o site.
+A meta era alterar pelo menos 60% dos módulos de integração existentes na base
+`d743cb5`. Entraram na contagem os arquivos TypeScript de [lib/db](../lib/db/)
+e [lib/supabase](../lib/supabase/) e os módulos de [lib/server](../lib/server/)
+com chamadas diretas a `.from()` ou `.rpc()`. Dos 17 módulos originais, 14 mudaram
+(82,35%), incluindo os sete das duas primeiras pastas. A contagem excluiu os
+novos módulos de persistência. Não houve medição comparativa de latência ou
+disponibilidade.
 
-O inventário inclui todos os arquivos TypeScript de `lib/db/` e `lib/supabase/`
-e os módulos de `lib/server/` que fazem chamadas diretas `.from('...')` ou
-`.rpc('...')`. São 17 módulos na base; 14 receberam mudanças, **82,35%**.
-Os sete módulos originais de `lib/db/` e `lib/supabase/` foram refatorados,
-**100%** dessa camada. Os novos repositórios não aumentam artificialmente o
-numerador desse inventário.
-
-| Área | Resultado verificável |
+| Área | Decisão verificada na revisão |
 | --- | --- |
-| Clientes | Admin sem sessão reutilizado e invalidado por configuração; SSR e cookies isolados por requisição; configuração pública centralizada. |
-| Transporte | Prazo de 8s por troca HTTP, incluindo corpo; cancelamento externo propagado; nenhuma nova política de retry de escrita. |
-| Consultas | `runQuery` concentra erros tipados e prazo total, incluindo espera entre retries do SDK. Repositórios usam 8s; recuperação de tentativa e rate limit usam 4s. |
-| Persistência | Conta, perfil e notícias ganham repositórios. Consultas usam dono/aprovação e ordenação estável. Ausência e falha continuam distintas. |
-| Falhas de lote | Escritas de catálogo já iniciadas terminam antes de o lote devolver erro; retries e snapshots canônicos são preservados. |
-| Sessão e auditoria | Renovação preserva cookies e headers de cache do SSR. Auditoria usa prazo próprio ou o signal compartilhado da manutenção. |
-| Código de estudo | Apresentação, estado de quiz, HTTP, temas, snapshots e concorrência ficam em módulos próprios, com os mesmos contratos públicos. |
+| Clientes | Reutilizar o cliente administrativo sem sessão até mudar a configuração. Isolar clientes SSR e cookies por requisição. |
+| Transporte | Propagar o cancelamento e limitar cada operação HTTP a 8 s, incluindo a leitura do corpo, sem repetir escritas automaticamente. |
+| Consultas | Usar `runQuery` para erros tipados e o prazo total, inclusive a espera entre tentativas do SDK. O prazo padrão era de 8 s, com 4 s por consulta na recuperação de simulados e no controle de frequência. |
+| Persistência | Filtrar registros pelo titular ou pela aprovação da notícia, ordenar de forma estável e distinguir uma consulta sem resultados de uma falha de leitura. |
+| Escritas em lote | Aguardar as gravações iniciadas antes de devolver uma falha. Preservar a identidade das tentativas e os resultados já salvos. |
+| Sessão e auditoria | Preservar cookies e cabeçalhos de cache na renovação. Na manutenção, compartilhar o prazo da operação com a auditoria. |
 
-A inspeção pelo Supabase MCP confirmou correspondência das 46 migrations
-locais/remotas e do schema público tipado. Os tipos foram regenerados com a
-versão atual do PostgREST. Nenhuma nova mudança remota de schema ou dados foi
-necessária neste lote. A migration corretiva de manutenção já aplicada continua
-versionada; seu histórico não foi reescrito.
+O trabalho nos fluxos de estudo e a correção da janela de manutenção estão no
+[registro de redações e questões](study-refactor-qa.md). Naquela revisão, a
+inspeção pelo Supabase MCP confirmou que as 46 migrações locais correspondiam
+às remotas. Os tipos foram regenerados e conferidos com o esquema público.
+A integração não exigiu outra alteração remota de esquema ou dados. Esse registro
+não atesta a sincronização de ambientes posteriores.
 
-## Verificação e limites
+## Verificações registradas
 
-| Comando | Resultado |
+| Comando | Resultado na época |
 | --- | --- |
-| `npm run test:systems` | 128 testes em 16 arquivos passaram. |
+| `npm run test:systems` | Passaram 128 testes em 16 arquivos. |
 | `npm run lint` | Passou. |
-| `npm run build` | Build Next.js, TypeScript e geração de sitemap passaram. |
-| `npm run test:security` | 16 regressões passaram. |
-| `npm run verify:open-source` | Árvore e índice passaram; repetir sobre o índice final antes de publicar. |
-| `npm run verify:history-clean` | Histórico passou; os hooks também verificam o commit/push final. |
+| `npm run build` | Passaram a compilação do Next.js, a verificação de tipos e a geração do sitemap. |
+| `npm run test:security` | Passaram 16 testes. |
+| `npm run verify:open-source` | Passaram a árvore de trabalho e o índice examinados. |
+| `npm run verify:history-clean` | Passou para o histórico examinado. |
 | `git diff --check` | Passou. |
 
-As regressões usam o SDK Supabase instalado com `fetch` local controlado ou
-fixtures em memória. Verificam cancelamento durante o corpo da resposta,
-espera `Retry-After`, isolamento SSR, cookies renovados, ownership, ausência,
-multiplicidade, falhas de persistência, rate limit e writes de lote em voo.
+Os testes usaram o SDK do Supabase com `fetch` controlado ou dados em memória.
+Cobriram cancelamento durante a leitura do corpo, espera por `Retry-After`,
+isolamento de sessão, renovação de cookies, titularidade, consultas sem resultado
+ou com múltiplos registros, falhas de gravação e limites de frequência.
 
-Passaram 21 cenários controlados de navegador: redação, questões, drafts,
-troca de usuário/logout, OCR com retry, cinco larguras e acessibilidade.
-Dois timeouts iniciais de navegação do harness passaram na reexecução com menos
-concorrência. O harness usa autenticação e respostas de API simuladas.
+Passaram 21 cenários de navegador com autenticação e APIs simuladas, incluindo
+redação, questões, rascunhos, troca de usuário, logout, nova tentativa de OCR,
+cinco larguras de tela e acessibilidade. Dois cenários excederam o prazo de
+navegação na primeira execução e passaram com menor concorrência.
 
-A investigação pela CLI da Vercel confirmou Git conectado, produção em `main`,
-conteúdo público disponível, notícias existentes com 200 e ausentes com 404,
-além das barreiras de autenticação. Push na branch de trabalho gera preview;
-o build automático deve ser identificado pelo SHA do commit e acompanhado
-até `READY` antes de considerar a publicação validada.
+## Evidência remota e limites
 
-Leituras de notícias exercitam o caminho remoto site → banco. QA controlado,
-lint, testes e build não demonstram login real, gravações autenticadas ou
-chamadas reais de Groq/Gemini/Stripe. Não há benchmark antes/depois que prove
-uma melhora de 60% em latência ou disponibilidade.
+A inspeção pela CLI da Vercel registrou integração com Git e produção associada
+à branch `main`. A consulta pública de notícias exercitou a leitura do banco remoto.
+Artigos existentes retornaram 200 e um inexistente retornou 404. Também foram
+observadas as barreiras de autenticação. Para identificar uma publicação, confira
+o SHA e o ambiente de destino além do estado `READY`.
+
+A verificação não cobriu login real, escritas autenticadas nem chamadas reais
+
+## Contexto atual
+
+Este registro preserva os resultados da revisão original. A inicialização atual usa
+`npm run test:database`, que também verifica os pré-requisitos locais e a base
+legada representativa. Os números e versões acima não são resultados desta execução.
+a Groq, Gemini ou Stripe.

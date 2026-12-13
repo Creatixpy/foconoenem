@@ -1,71 +1,66 @@
-# Validação das melhorias de Redação
+# Redação e recuperação de rascunhos
 
-O lote mantém os contratos de correção, limites de entrada, provedores,
-idempotência e rascunhos exclusivamente no navegador. Não há dependências,
-tabelas, migrações ou APIs novas.
+Registro histórico de 30/09/2026, incorporado em `d743cb5`. A revisão alterou a
+experiência de escrita, a apresentação do salvamento e a navegação da conta.
+Preservou os contratos de correção, os limites de entrada, os provedores e a
+idempotência. Não adicionou dependências, tabelas, migrações ou APIs.
 
-## Checks automatizados
+## Verificações automatizadas
 
-- `npm run test:systems`: 61 testes em 6 arquivos, com dados controlados.
-- `npm run lint` e `npm run build`: passaram com Next.js 16.2.6 e TypeScript;
-  sitemap revisado no domínio canônico, sem páginas privadas ou de autenticação.
-- `npm run test:security`: 16 testes passaram.
-- `npm run verify:open-source`, `npm run verify:history-clean` e
-  `git diff --check`: passaram; arquivos privados não são entradas de publicação.
+- `npm run test:systems` passou com 61 testes em 6 arquivos e dados controlados.
+- `npm run lint` e `npm run build` passaram com Next.js 16.2.6 e TypeScript.
+  A revisão do sitemap confirmou o domínio canônico e a exclusão de páginas
+  privadas e de autenticação.
+- Passaram os 16 testes de `npm run test:security`, além de
+  `npm run verify:open-source`, `npm run verify:history-clean` e `git diff --check`.
 
-A cobertura acrescentada verifica horários de salvamento somente após escrita,
-compatibilidade com envelopes sem timestamp, quota negada, limites de palavras e
-caracteres, apresentação de requisitos, histórico na URL, dispensa/expiração de
-avisos, canonical e allowlist de redirecionamento sem bootstrap público de sessão.
+Os testes verificaram o horário de salvamento somente após uma gravação bem-sucedida,
+a leitura de rascunhos antigos sem data, a falta de espaço, os limites de palavras
+e caracteres e a apresentação dos requisitos. A cobertura de navegação incluiu
+histórico na URL, dispensa e expiração de avisos, URLs canônicas e redirecionamentos
+públicos sem inicialização de sessão.
 
-## QA de interface com respostas controladas
+## Interface e recuperação
 
-Os componentes e CSS reais foram exercitados em Chromium isolado, com identidade
-e respostas de API simuladas. O ambiente de QA e suas dependências ficam fora do
-repositório. Os 18 cenários finais passaram, sem exceções JavaScript nos cenários
-principais. Foram verificados:
+Passaram 18 cenários finais em Chromium isolado com componentes e CSS do projeto,
+identidade simulada e respostas controladas das APIs. Não foram registradas
+exceções JavaScript nos cenários principais. O ambiente de testes ficou fora do
+repositório.
 
-- fluxo contínuo, vazio sem mensagem de salvamento, tema sem redação, horário de
-  gravação, recuperação após reload e descarte confirmado/cancelado;
-- requisitos com zero palavras, limite técnico sem truncamento, botão com motivo,
-  bloqueio por clique/teclado e contador com anúncio discreto;
-- abas de tema por setas, troca de modo durante geração, apoio longo sem recorte
-  e foco no editor após geração bem-sucedida;
-- retry da correção com o mesmo `submissionId`, bloqueio da entrada durante envio
-  e limpeza do rascunho após resultado salvo;
-- foto acessível durante revisão, substituição confirmada, cancelamento,
-  rejeição clara de HEIC e retries com a mesma foto após conexão perdida e 429;
-- troca de usuário, expiração de sessão, logout explícito, envelope antigo,
-  armazenamento corrompido/negado e `beforeunload` apenas para trabalho não salvo;
-- histórico com voltar/avançar preservando parâmetros de assinatura, menu da conta
-  com Escape/foco e navegação mobile;
-- barra mobile fixa na leitura, em fluxo durante edição e sem mudar o alvo ao
-  clicar em ações do editor.
+| Área | Cenários exercitados |
+| --- | --- |
+| Rascunhos | Editor vazio sem indicação falsa de salvamento, tema sem redação, horário da gravação, restauração após recarregar e confirmação ou cancelamento do descarte. |
+| Entrada e envio | Contador com anúncio discreto, estado inicial com zero palavras, texto acima do limite sem truncamento, motivo do bloqueio e envio por clique ou teclado. |
+| Tema | Navegação por setas, troca de modo durante a geração, textos de apoio longos sem recorte e foco no editor após a geração. |
+| Correção | Entrada bloqueada durante o envio, nova tentativa com o mesmo `submissionId` e limpeza do rascunho após salvar o resultado. |
+| OCR | Foto visível na revisão, confirmação e cancelamento da substituição, rejeição de HEIC e reutilização da foto após falha de conexão ou resposta 429. |
+| Sessão | Troca de usuário, expiração, logout explícito, formato antigo, armazenamento corrompido ou indisponível e `beforeunload` apenas para trabalho não salvo. |
+| Navegação | Voltar e avançar preservando parâmetros da assinatura, menu da conta com Escape e foco, barra móvel fixa na leitura e no fluxo da página durante a edição. |
 
-A revisão em 320, 390, 768, 1024 e 1440 px não encontrou overflow horizontal.
-Axe não encontrou violações A/AA nos estados de Redação exercitados nesses
-viewports. Também foram exercitados paisagem, viewport de 320 × 256 para reflow,
-campos de 16 px e navegação por teclado. Screenshots de 320 e 1440 px foram
-inspecionados. O QA levou à correção de contraste dos links do rodapé compacto e
-da mudança de posição da barra ao iniciar a extração da foto.
+Em larguras de 320, 390, 768, 1024 e 1440 px, não houve rolagem horizontal
+indevida. O axe não apontou violações A/AA nos estados avaliados. A revisão
+incluiu orientação horizontal, redistribuição do conteúdo em 320 × 256 px, campos
+com fonte de 16 px, teclado e capturas de 320 e 1440 px. Foram corrigidos o
+contraste dos links do rodapé compacto e o deslocamento da barra ao iniciar o OCR.
 
-## Metadados e transição
+## Metadados e origem
 
-O servidor Next.js local confirmou títulos sem duplicação da marca e canonical
-por página. O proxy consulta o host de entrada também quando o servidor normaliza
-a URL interna, com regressão para esse caso e proteção contra redirect loop.
-Os callbacks sem código nos dois domínios mantêm a origem ao seguir
-para a tela de erro; login e recuperação permanecem acessíveis no endereço antigo.
+O servidor Next.js local confirmou títulos sem duplicar a marca e URLs canônicas
+por página. Os testes cobriram a leitura do host de entrada quando a URL interna
+era normalizada, prevenção de redirecionamento em ciclo e retorno de autenticação
+sem código na mesma origem. Login e recuperação continuaram acessíveis no domínio
+anterior.
 
-O domínio canônico deve estar verificado como domínio de produção do mesmo projeto,
-acompanhando futuras publicações, antes da ativação do 301 público. O redirecionamento
-preserva query e só aceita GET/HEAD de conteúdo público. Autenticação, áreas de
-trabalho, administração, APIs e retornos de pagamentos mantêm a origem existente.
+A ativação do redirecionamento público dependia da verificação dos dois domínios
+no mesmo projeto de produção. O [proxy](../proxy.ts) e a
+[regra de rotas públicas](../lib/contracts/site-routing.ts) definem o comportamento
+no código. O redirecionamento 301 preserva a consulta e se limita a `GET` e `HEAD`
+de conteúdo permitido, sem transferir sessões ou rascunhos entre origens.
 
-## Limites da verificação
+## Limites
 
-Respostas controladas não comprovam uma correção real de Groq/Gemini, persistência
-real de resultados, login completo, OAuth, entrega de e-mail ou pagamento Stripe.
-Teclado virtual de aparelhos físicos e leitores de tela humanos ainda precisam
-ser exercitados; árvore acessível, teclado e axe não substituem esses checks.
-A verificação administrativa da allowlist de autenticação não foi concluída.
+O teste não confirmou chamadas reais à Groq ou ao Gemini, gravação remota de
+resultados, login completo, OAuth, entrega de e-mail ou pagamento pelo Stripe.
+A verificação administrativa das URLs de retorno permitidas ficou incompleta.
+Não foram testados teclados virtuais de aparelhos físicos nem leitores de tela
+com usuários.

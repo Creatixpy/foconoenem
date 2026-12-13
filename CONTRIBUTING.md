@@ -1,25 +1,27 @@
-# Contributing
+# Contributing to AprovIA
 
-## Local Setup
+## Local setup
 
-1. Install dependencies with `npm install`.
-2. Copy `.env.example` to `.env.local` and fill only the services needed for the area you are testing.
-3. Run `npm run dev` for local development.
+Follow the [development setup](README.md#desenvolvimento-local). Use test accounts
+and controlled data. Keep `.env.local` private and follow the
+[vulnerability reporting policy](SECURITY.md#reporting-a-vulnerability).
+
+Trace affected [pages](app/) and [Route Handlers](app/api/) to their
+[shared contracts](lib/contracts/). Cover changed behavior with focused regressions,
+especially for authorization and persistence.
 
 ## Validation
 
-For local documentation-only changes, check Markdown, referenced paths and commands,
-and `git diff --check`. A local build is needed when generation or configuration
-changes; the pre-PR requirements below still apply.
+| Change | Local checks |
+| --- | --- |
+| Documentation only | Check Markdown, links, anchors, paths and commands. Run `git diff --check` and inspect ignored documents directly. |
+| Application behavior | Run focused tests and exercise the affected flow. For nontrivial essay, quiz or OCR changes, run `npm run test:systems`, `npm run lint`, `npm run build` and the relevant [manual QA](#manual-qa-by-area). |
+| Configuration or file generation | Run `npm run build`. Review changes to `public/sitemap.xml` and `public/robots.txt` before including them. |
+| Publication safeguards | Run `npm run test:security` and the affected verification commands against the intended content. |
 
-For non-trivial essay, quiz, or OCR changes, also run `npm run test:systems` and
-perform QA of the affected flow. Keep regression coverage focused on the behavior
-changed. Report actual commands, outcomes, and incomplete checks; a passing build
-or mocked test does not establish a working database or provider integration.
+**Before opening a pull request**, run all five checks, even for documentation changes.
 
-Before opening a pull request, run:
-
-```bash
+```sh
 npm run lint
 npm run build
 npm run test:security
@@ -27,51 +29,56 @@ npm run verify:open-source
 npm run verify:history-clean
 ```
 
-Schema changes must be added under `supabase/migrations/` and mentioned in the pull request.
+The [CI workflow](.github/workflows/public-security.yml) runs only the security
+suite and both verifiers on pushes, pull requests and manual runs.
 
-## Manual QA by Area
+In the PR, describe the change, any migrations and their rollout order. Report
+commands, results and incomplete checks. Distinguish [mocked tests](tests/systems/)
+and successful builds from verified database, provider or deployment behavior.
 
-Use the rows relevant to the change, with controlled test data and configured
-services. The current routes, APIs, and modules are mapped in
-[FRONTEND_INVENTORY.md](FRONTEND_INVENTORY.md).
+## Manual QA by area
 
-| Area | Flows and behavior to check |
+Exercise the relevant cases with configured test services. For interface changes,
+check mobile layouts, keyboard navigation, focus and accessible error messages.
+
+| Area | Behaviors to verify |
 | --- | --- |
-| Auth | `/login`, `/register`, `/forgot-password`, `/reset-password`; callback and session refresh when affected |
-| Account | `/conta`, `/conta/editar`; account deletion, including removing app-owned content before the Auth user |
-| Essay | `/redacao`, `/resultados/[id]`; Draft restore/discard/user isolation/explicit logout vs session expiry; OCR compression/retry/confirmed replacement; theme ownership, input limits, stable `submissionId`, off-topic justification |
-| Quiz | `/questoes`; Same-tab restore without automatic POST; native radio keyboard/previous/review navigation; POST without answer leakage, frozen PATCH retries, 404/410 recovery |
-| News | Feed/detail/search errors vs empty; stale query cancellation, URL history, pagination retry/deduplication, optional related content and denied clipboard; `/noticias/admin` when moderation/import/highlights are affected |
-| Donations | `/doacao`, `/doacao/sucesso`, checkout, and `/api/doacao/webhook` when Stripe is configured |
-| Subscriptions | `/planos`, `/conta`, `/api/assinatura/status`, `/api/assinatura/checkout`, `/api/assinatura/portal`, shared `/api/doacao/webhook`; first-time 7-day trial eligibility |
+| Authentication | Registration, sign-in, callback origin, session refresh and password recovery. |
+| Account | Profile edits, recent results and empty history versus failed requests. For deletion, verify password confirmation and removal of app-owned data before the Auth user on a disposable account. |
+| Essay | Theme ownership, input limits, off-topic feedback and retries with the same `submissionId`. Draft restoration, discard, user isolation, session expiry and explicit logout. |
+| OCR | Image preparation, unreadable input, retries after throttling or network failure and confirmation before replacing text. |
+| Quiz | Same-tab recovery without automatic POST, radio controls, previous and review actions, hidden answer keys, identical PATCH retries, 404/410 recovery and compatibility with older attempts and scores. |
+| Study access | Free opening and closing times, valid and expired Max access, rate limits and API replays outside operating hours. |
+| News | Empty results, errors, stale responses, URL history, pagination retries, deduplication, missing related content and denied clipboard access. Admin authorization, import, moderation and highlights when affected. |
+| Stripe | In test mode, verify both checkouts, one-time trial eligibility, the portal and status refresh. Check invalid signatures and duplicate events at `/api/doacao/webhook` for both donations and subscriptions. |
+
+## Database changes
+
+Add a new SQL migration under [supabase/migrations/](supabase/migrations/) and
+keep [generated types](types/supabase.ts) aligned. Preserve applied history,
+row-level security, minimal grants and result snapshots. Verify compatibility
+on a [test database](README.md#banco-de-dados) before rolling out dependent code.
+
+Remote migrations require explicit authorization. Never reset production, rewrite
+its migration history or use `migration repair` there.
 
 ## Publication
 
-`npm install` prepares local commit/push guards; run `npm run setup:security`
-to install them without reinstalling dependencies. Existing hooks and custom
-`core.hooksPath` are preserved: integrate the publication checks into those
-hooks manually when the installer reports a conflict.
+Check the [local hooks](SECURITY.md#local-hooks) and follow the
+[publication safeguards](SECURITY.md#publication-checks). A failed history check
+blocks publication of that history. Never bypass it. History rewrites require
+[explicit incident authorization](SECURITY.md#responding-to-an-exposure).
 
-Use [README.md](README.md) for release commands. `npm run verify:open-source`
-checks the working tree and the exact staged blobs, including files absent from
-the working tree. It does not establish clean Git history. A
-`npm run verify:history-clean` failure blocks publication of that history.
-Do not suppress the check. Rewriting public history is exceptional remediation
-for an explicitly authorized incident, with private backups, scoped refs and
-explicit remote SHA leases; never use it as a routine way to pass checks.
+The public export reads the **Git index**. An unstaged edit or deletion leaves
+the previous version in the export. Review `git diff --cached` and run
+`git diff --cached --check`. Repeat the verifiers if their inputs change.
 
-Local agent instructions, editor/MCP settings, environment files and private
-diagnostics are excluded from publication and deploys. Keep incident evidence
-outside the repository, restrict access, and never print credential values in
-checks, issues or pull requests. Public documentation describes the protection,
-not private incident details.
+Choose a new destination outside the repository for a local export.
 
-`npm run release:public-tree` exports only approved tracked blobs from the Git
-index to a new destination outside the repository. It excludes untracked files
-and unstaged changes and refuses to overwrite an existing directory. Preparing
-the tree does not publish it, remove remote caches or invalidate credentials;
-follow [SECURITY.md](SECURITY.md) for remediation.
+```sh
+npm run release:public-tree -- ../aprovia-public-release
+```
 
-## Security
-
-Do not include secrets, local environment files, downloaded deployment env files, logs, or private agent/editor configuration in commits.
+The exporter verifies the tree and index, rejects private paths and symlinks,
+and refuses existing destinations. It excludes untracked files and unstaged
+changes. Exporting does not publish anything or certify the source history.

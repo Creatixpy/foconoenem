@@ -1,44 +1,52 @@
 # Acesso Max sem restrição de horário
 
-Assinaturas Max com acesso vigente podem iniciar correções, gerar temas e
-preparar simulados 24 horas por dia. O plano Free continua das 7h às 23h30
-em `America/Sao_Paulo`; edição e recuperação de rascunhos continuam disponíveis.
-A isenção de horário inclui o teste gratuito vigente e termina quando a
-assinatura deixa de conceder acesso.
+A janela de acesso se aplica ao início de uma atividade. A API pode devolver
+um resultado salvo sem repetir a geração, mesmo fora dessa janela.
 
-O servidor usa a assinatura do banco, incluindo plano, status e validade.
-Flags do navegador não autorizam a isenção. Claims de redação e request IDs de
-quiz são resolvidos antes de carregar plano/runtime: replay não dispara nova
-IA nem depende da consulta de horário. Uma recusa de horário Free retorna 403
-e libera o claim novo de redação para permitir retry posterior.
+## Critérios de acesso
 
-Os limites de frequência foram preservados para Free e Max: tema 3/minuto,
-correção 5/minuto, preparação de quiz 5/minuto e OCR 10/hora. O OCR já não tinha
-restrição de horário. Não houve mudança de schema, preço ou cobrança Stripe.
+- **Plano gratuito.** A [regra de horário](../lib/contracts/operating-hours.ts)
+  permite gerar temas, iniciar correções e criar simulados a partir das 7h e
+  encerra o acesso às 23h30, em `America/Sao_Paulo`. A edição de rascunhos e
+  o OCR não dependem dessa janela.
+- **Max.** O [servidor](../lib/server/study-access.ts) consulta a assinatura no
+  banco. O acesso integral exige plano Max, estado `active` ou `trialing` e
+  validade futura. Agendar o cancelamento para o fim do período não revoga
+  antecipadamente o acesso vigente. Veja a [regra da assinatura](../lib/server/subscriptions.ts).
+- **Recuperação na API.** Após a autenticação e o controle de frequência, o
+  servidor procura a correção ou a tentativa registrada antes de consultar o
+  plano. Se o horário impedir uma nova correção, responde com 403 e libera a
+  reserva do `submissionId` para uma nova tentativa.
+- **Interface.** A [indicação de acesso](../lib/client/use-operating-hours.ts)
+  é vinculada ao usuário e ao vencimento. A aba visível consulta
+  `/api/assinatura/status` a cada minuto e ao recuperar foco ou visibilidade.
+  Uma falha temporária preserva a última indicação válida até expirar. O servidor
+  continua responsável por autorizar cada operação.
 
-A interface recebe uma indicação SSR vinculada ao usuário e à validade do
-acesso. O relógio e a assinatura são atualizados a cada minuto e no retorno à
-aba. `/api/assinatura/status` inclui `userId`, permitindo descartar respostas de
-outra sessão. Renovação estende a disponibilidade sem reload; cancelamento a
-retira. Erros temporários mantêm somente a última indicação válida até seu
-vencimento, enquanto o servidor decide cada operação.
+Ao verificar a recuperação, separe a resposta da API do estado dos botões.
+Fora do horário gratuito, a interface pode bloquear o reenvio de uma correção
+ou a retomada da preparação de um simulado mesmo quando a API já tem o registro.
 
-## Verificação
+## Verificação histórica
 
-- `npm run test:systems`: 172 testes passaram, incluindo status/validade Max,
-  Free fora do horário, limites inalterados, replay, liberação de claim,
-  expiração e parsing de respostas de assinatura.
-- `npm run lint` e `npx tsc --noEmit`: passaram.
-- `npm run build`: build Next.js, TypeScript e geração de sitemap passaram.
-- O status de assinatura retorna 503 nas falhas temporárias de Auth e mantém
-  `authenticated: false` para sessão ausente ou rejeitada. A regressão verifica
-  que a falha temporária não seja apresentada como logout no polling.
-- QA controlado em navegador: 11 cenários passaram, sem `pageerror` capturado.
-  Cobrem Free na madrugada e durante o dia; Max na madrugada com requisições
-  de tema/correção/quiz; expiração por minuto/foco/visibilidade; troca de
-  usuário; validade inválida; renovação; cancelamento; erro de rede e resposta
-  inválida. O harness usa os componentes atuais e simula autenticação/APIs.
+Registro de 08/10/2026, incorporado em `2bec021`. A mudança preservou os limites
+dos dois planos. Na revisão, eram três gerações de tema, cinco correções e cinco
+criações de simulado por minuto, além de dez leituras de imagem por hora. Não
+houve alteração de esquema, preço ou cobrança.
 
-Os testes não usam assinantes ou gravações de produção, nem chamadas reais de
-Groq/Gemini/Stripe. A verificação de deploy deve identificar o build automático
-pelo SHA e aguardar `READY`; uma preview não atualiza a produção em `main`.
+- Passaram 172 testes com `npm run test:systems`, incluindo validade do Max,
+  bloqueio fora do horário, limites, recuperação, liberação da reserva e
+  interpretação das respostas de assinatura.
+- `npm run lint`, `npx tsc --noEmit` e `npm run build` passaram, incluindo a
+  geração do sitemap.
+- A regressão do [status de assinatura](../tests/systems/subscription-status.test.ts)
+  distinguiu falha temporária de autenticação (503) de sessão ausente ou rejeitada
+  (`authenticated: false`).
+- Passaram 11 cenários de navegador sem registro de `pageerror`. Foram exercitados
+  os dois planos em horários distintos, ações do Max de madrugada, expiração por
+  tempo, foco e visibilidade, troca de usuário, validade inválida, renovação,
+  cancelamento, falha de rede e resposta inválida.
+
+A autenticação e as APIs foram simuladas. A execução não usou assinantes ou
+gravações de produção nem chamadas reais a Groq, Gemini ou Stripe. Esses resultados
+não confirmam a versão implantada ou o estado atual de assinaturas.
