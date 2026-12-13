@@ -8,7 +8,7 @@ const FEATURES = [
     href: '/redacao',
     action: 'Praticar redação',
     icon: PenLine,
-    accent: 'bg-[var(--brand-soft)] text-[var(--brand)]',
+    accent: 'bg-[var(--brand-soft)] text-(--brand-text)',
   },
   {
     title: 'Questões e simulados',

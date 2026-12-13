@@ -32,7 +32,7 @@ export default function QuizResults({ result, onNewQuiz }: QuizResultsProps) {
     <div className="mx-auto max-w-3xl space-y-10">
       <section className="text-center">
         <h1 ref={headingRef} tabIndex={-1} className="text-lg font-semibold text-[var(--text)]">Seu resultado foi salvo</h1>
-        <p className="mt-3 text-5xl font-bold text-[var(--brand-hover)]">{result.score}%</p>
+        <p className="mt-3 text-5xl font-bold text-(--brand-text)">{result.score}%</p>
         <p className="mt-2 text-lg font-semibold text-[var(--text)]">
           {result.correctAnswers} de {result.totalQuestions} questões corretas
         </p>
@@ -72,7 +72,7 @@ export default function QuizResults({ result, onNewQuiz }: QuizResultsProps) {
                   className="flex w-full items-center gap-3 p-4 text-left"
                   aria-expanded={isExpanded}
                 >
-                  <span aria-label={question.selectedAlternativeId === null ? 'Não respondida' : question.isCorrect ? 'Correta' : 'Incorreta'} className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold text-[var(--bg)] ${question.isCorrect ? 'bg-[var(--ai)]' : 'bg-[var(--danger)]'}`}>
+                  <span role="img" aria-label={question.selectedAlternativeId === null ? 'Não respondida' : question.isCorrect ? 'Correta' : 'Incorreta'} className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold text-[var(--bg)] ${question.isCorrect ? 'bg-[var(--ai)]' : 'bg-[var(--danger)]'}`}>
                     {question.isCorrect ? '✓' : '✗'}
                   </span>
                   <span className="flex-1 text-sm font-medium text-[var(--text)]">Questão {index + 1} · {question.discipline}</span>

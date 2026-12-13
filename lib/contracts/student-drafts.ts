@@ -14,6 +14,16 @@ export const EMPTY_ESSAY_DRAFT: EssayDraft = {
   themeMode: 'generated', theme: null, manualTheme: '', essay: '', submission: null,
 };
 
+export function essaySubmissionInput(draft: EssayDraft) {
+  const theme = draft.themeMode === 'manual'
+    ? { mode: 'manual' as const, tema: draft.manualTheme.trim() }
+    : { mode: 'generated' as const, id: draft.theme?.themeId ?? '' };
+  // Keep the serialized key compatible with drafts saved before a lost response.
+  const inputKey = JSON.stringify({ essay: draft.essay, theme });
+  const previous = draft.submission?.inputKey === inputKey ? draft.submission : null;
+  return { theme, inputKey, previous };
+}
+
 export const quizDraftSchema = z.strictObject({
   disciplines: z.array(disciplineSchema).max(5),
   requestId: z.uuid().nullable(),
@@ -40,6 +50,10 @@ export type QuizDraft = z.infer<typeof quizDraftSchema>;
 export const EMPTY_QUIZ_DRAFT: QuizDraft = {
   disciplines: [], requestId: null, attempt: null, currentIndex: 0, selectedAnswers: {}, submission: null, expired: false,
 };
+
+export function canPrepareQuiz(draft: QuizDraft, isOpen: boolean, secondsToRetry: number) {
+  return draft.disciplines.length > 0 && !draft.attempt && secondsToRetry === 0 && (isOpen || !!draft.requestId);
+}
 
 export function freezeQuizSubmission(draft: QuizDraft): QuizDraft['submission'] {
   return draft.submission ?? (draft.attempt ? {

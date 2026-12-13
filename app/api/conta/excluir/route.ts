@@ -3,6 +3,7 @@ import { createClient, type User } from '@supabase/supabase-js';
 import { z } from 'zod';
 import { resolveRequestUserFromCookies } from '@/lib/server/auth-request';
 import { createAdminClient } from '@/lib/db/server';
+import { supabaseFetch } from '@/lib/supabase/transport';
 import { checkRateLimit } from '@/lib/server/rate-limit';
 import { ensureTrustedOrigin } from '@/lib/server/request-origin';
 import { handleApiError, passwordSchema, sanitizeString } from '@/lib/server/security';
@@ -37,6 +38,7 @@ function createVerificationClient() {
   }
 
   return createClient<Database>(supabaseUrl, anonKey, {
+    global: { fetch: supabaseFetch },
     auth: {
       autoRefreshToken: false,
       persistSession: false,
@@ -49,7 +51,10 @@ async function deleteUserOwnedApplicationData(
   adminClient: NonNullable<ReturnType<typeof createAdminClient>>,
   userId: string
 ) {
+  // Completed submissions require a non-null result_id, even when the
+  // result's foreign key would set it to null on deletion.
   const userOwnedTables = [
+    'essay_submissions',
     'quiz_attempts',
     'essay_results',
     'quiz_results',
@@ -69,7 +74,7 @@ async function deleteUserOwnedApplicationData(
     .or(`identifier.eq.${userId},identifier.like.${userId}:%`);
 
   if (rateLimitError) {
-    console.error('Falha ao limpar rate limits da conta excluida:', rateLimitError);
+    console.error('Falha ao limpar limites da conta excluída.', rateLimitError.code);
   }
 }
 
@@ -109,12 +114,12 @@ export async function POST(request: NextRequest) {
     }
 
     const verificationClient = createVerificationClient();
-    const { error: signInError } = await verificationClient.auth.signInWithPassword({
+    const { data, error: signInError } = await verificationClient.auth.signInWithPassword({
       email: auth.user.email.trim().toLowerCase(),
       password,
     });
 
-    if (signInError) {
+    if (signInError || data.user?.id !== auth.userId) {
       return NextResponse.json(
         { error: 'invalid_password', message: 'Senha incorreta.' },
         { status: 401 }

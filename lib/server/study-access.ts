@@ -15,9 +15,9 @@ export class StudyAccessError extends Error {
  * Authorizes new study work using the database-backed subscription. Canonical
  * essay/quiz replays call this only when their service actually needs a runtime.
  */
-export async function getStudyAiRuntime(userId: string): Promise<UserAiRuntime> {
+export async function getStudyAiRuntime(userId: string, signal?: AbortSignal): Promise<UserAiRuntime> {
   const [runtime, operatingInfo] = await Promise.all([
-    getUserAiRuntime(userId),
+    getUserAiRuntime(userId, signal),
     getOperatingHoursInfo(),
   ]);
 

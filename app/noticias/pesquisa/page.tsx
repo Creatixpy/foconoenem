@@ -58,11 +58,11 @@ function ResultCard({ noticia }: { noticia: NoticiaAPI }) {
         </div>
         <div className="flex-1 min-w-0 space-y-1">
           {noticia.tags.length > 0 && (
-            <span className="inline-block text-[10px] font-semibold uppercase tracking-wider text-[var(--brand-hover)] bg-[var(--brand)]/10 px-2 py-0.5 rounded-full">
+            <span className="inline-block text-[10px] font-semibold uppercase tracking-wider text-(--brand-text) bg-[var(--brand)]/10 px-2 py-0.5 rounded-full">
               {noticia.tags[0]}
             </span>
           )}
-          <h3 className="text-sm font-semibold text-[var(--text)] line-clamp-2 group-hover:text-[var(--brand)] transition-colors">
+          <h3 className="text-sm font-semibold text-[var(--text)] line-clamp-2 group-hover:text-(--brand-text-hover) transition-colors">
             {noticia.titulo}
           </h3>
           <p className="text-xs text-[var(--text-3)] line-clamp-2">{stripHtml(noticia.resumo)}</p>
@@ -93,7 +93,7 @@ function PesquisaPageInner() {
         >
           <Link
             href="/noticias"
-            className="inline-flex items-center gap-1.5 text-xs text-[var(--text-3)] hover:text-[var(--brand)] transition-colors mb-2"
+            className="inline-flex items-center gap-1.5 text-xs text-[var(--text-3)] hover:text-(--brand-text-hover) transition-colors mb-2"
           >
             <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" />
@@ -121,10 +121,10 @@ function PesquisaPageInner() {
             className="rounded-xl border border-[var(--brand)]/20 bg-[var(--surface)] p-5 sm:p-6 mb-6"
           >
             <div className="flex items-center gap-2 mb-3">
-              <svg className="w-4 h-4 text-[var(--brand)]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <svg className="w-4 h-4 text-(--brand-text)" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z" />
               </svg>
-              <span className="text-xs font-medium text-[var(--brand-hover)]">Resumo da IA</span>
+              <span className="text-xs font-medium text-(--brand-text)">Resumo da IA</span>
             </div>
             <div className="text-sm text-[var(--text-2)] leading-relaxed whitespace-pre-line">
               {aiContent}

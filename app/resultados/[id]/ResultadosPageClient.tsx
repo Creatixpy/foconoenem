@@ -2,17 +2,11 @@
 
 import { useState, useMemo } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { motion } from 'motion/react';
-import {
-  RadarChart,
-  PolarGrid,
-  PolarAngleAxis,
-  PolarRadiusAxis,
-  Radar,
-  ResponsiveContainer,
-  Tooltip,
-} from 'recharts';
 import type { EssayResult } from '@/lib/contracts/essay';
+
+const CompetencyRadar = dynamic(() => import('@/app/components/shared/StudyCharts').then((module) => module.CompetencyRadar), { ssr: false });
 
 // ---------------------------------------------------------------------------
 // Types
@@ -34,7 +28,7 @@ function scoreColor(score: number): string {
   if (score < 400) return 'var(--danger)';
   if (score < 600) return 'var(--warning)';
   if (score < 800) return 'var(--warning-hover)';
-  if (score < 900) return 'var(--brand)';
+  if (score < 900) return 'var(--brand-text)';
   return 'var(--ai)';
 }
 
@@ -50,7 +44,7 @@ function compScoreColor(score: number): string {
   if (score < 80) return 'var(--danger)';
   if (score < 120) return 'var(--warning)';
   if (score < 160) return 'var(--warning-hover)';
-  if (score < 180) return 'var(--brand)';
+  if (score < 180) return 'var(--brand-text)';
   return 'var(--ai)';
 }
 
@@ -188,7 +182,7 @@ function CompetencyCard({
           {isLong && (
             <button
               onClick={() => setExpanded(!expanded)}
-              className="text-xs text-[var(--brand)] hover:underline mt-1 cursor-pointer"
+              className="text-xs text-(--brand-text) hover:underline mt-1 cursor-pointer"
             >
               {expanded ? 'Ver menos' : 'Ver mais'}
             </button>
@@ -209,11 +203,11 @@ export default function ResultadosPageClient({ result }: { result: EssayResult }
   // Radar chart data
   const radarData = useMemo(() => {
     return [
-      { subject: 'Norma culta', value: result.competencia1.nota, fullMark: 200 },
-      { subject: 'Tema', value: result.competencia2.nota, fullMark: 200 },
-      { subject: 'Argumentação', value: result.competencia3.nota, fullMark: 200 },
-      { subject: 'Coesão', value: result.competencia4.nota, fullMark: 200 },
-      { subject: 'Intervenção', value: result.competencia5.nota, fullMark: 200 },
+      { subject: 'Norma culta', value: result.competencia1.nota },
+      { subject: 'Tema', value: result.competencia2.nota },
+      { subject: 'Argumentação', value: result.competencia3.nota },
+      { subject: 'Coesão', value: result.competencia4.nota },
+      { subject: 'Intervenção', value: result.competencia5.nota },
     ];
   }, [result]);
 
@@ -253,7 +247,7 @@ export default function ResultadosPageClient({ result }: { result: EssayResult }
         >
           {/* badge */}
           <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] text-xs text-[var(--text-3)]">
-            <svg className="w-3.5 h-3.5 text-[var(--brand)]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <svg className="w-3.5 h-3.5 text-(--brand-text)" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
             </svg>
             Resultado da redação
@@ -292,38 +286,7 @@ export default function ResultadosPageClient({ result }: { result: EssayResult }
               Visão geral das competências
             </h2>
             <div className="w-full h-[280px] sm:h-[320px]">
-              <ResponsiveContainer width="100%" height="100%">
-                <RadarChart data={radarData} cx="50%" cy="50%" outerRadius="75%">
-                  <PolarGrid stroke="var(--border)" />
-                  <PolarAngleAxis
-                    dataKey="subject"
-                    tick={{ fill: 'var(--text-3)', fontSize: 11 }}
-                  />
-                  <PolarRadiusAxis
-                    angle={90}
-                    domain={[0, 200]}
-                    tick={{ fill: 'var(--text-3)', fontSize: 10 }}
-                    tickCount={5}
-                  />
-                  <Radar
-                    name="Nota"
-                    dataKey="value"
-                    stroke="var(--brand)"
-                    fill="var(--brand)"
-                    fillOpacity={0.2}
-                    strokeWidth={2}
-                  />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: 'var(--surface)',
-                      border: '1px solid var(--border)',
-                      borderRadius: '8px',
-                      fontSize: '13px',
-                    }}
-                    formatter={(value) => [`${value}/200`, 'Nota']}
-                  />
-                </RadarChart>
-              </ResponsiveContainer>
+              <CompetencyRadar data={radarData} />
             </div>
           </div>
         </motion.section>
@@ -387,7 +350,7 @@ export default function ResultadosPageClient({ result }: { result: EssayResult }
           {/* Pontos a Melhorar */}
           {result.pontosAMelhorar.length > 0 && (
             <div className="rounded-xl border border-[var(--brand)]/20 bg-[var(--brand)]/5 p-5">
-              <h3 className="text-sm font-bold text-[var(--brand)] mb-3 flex items-center gap-2">
+              <h3 className="text-sm font-bold text-(--brand-text) mb-3 flex items-center gap-2">
                 <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                   <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 13.5l10.5-11.25L12 10.5h8.25L9.75 21.75 12 13.5H3.75z" />
                 </svg>
@@ -396,7 +359,7 @@ export default function ResultadosPageClient({ result }: { result: EssayResult }
               <ul className="space-y-2">
                 {result.pontosAMelhorar.map((p, i) => (
                   <li key={i} className="flex items-start gap-2 text-sm text-[var(--text-2)] leading-relaxed">
-                    <svg className="w-4 h-4 text-[var(--brand)] flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <svg className="w-4 h-4 text-(--brand-text) flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                       <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" />
                     </svg>
                     {p}

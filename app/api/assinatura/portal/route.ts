@@ -3,7 +3,7 @@ import { createAdminClient } from '@/lib/db/server';
 import { handleApiError } from '@/lib/server/security';
 import { resolveRequestUserFromCookies } from '@/lib/server/auth-request';
 import { checkRateLimit } from '@/lib/server/rate-limit';
-import { ensureTrustedOrigin } from '@/lib/server/request-origin';
+import { ensureTrustedOrigin, getRequestOrigin } from '@/lib/server/request-origin';
 import { getStripe } from '@/lib/server/stripe';
 import {
   buildSubscriptionReturnUrl,
@@ -56,7 +56,7 @@ export async function POST(request: NextRequest) {
 
     const session = await getStripe().billingPortal.sessions.create({
       customer: subscription.stripe_customer_id,
-      return_url: buildSubscriptionReturnUrl(request.nextUrl.origin, returnPath),
+      return_url: buildSubscriptionReturnUrl(getRequestOrigin(request) ?? request.nextUrl.origin, returnPath),
     });
 
     return NextResponse.json({ url: session.url });

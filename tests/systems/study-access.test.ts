@@ -45,8 +45,9 @@ describe('horário autorizado pelo plano armazenado no banco', () => {
     const verifiedRuntime = runtime(subscription({ status }));
     dependencies.runtime.mockResolvedValue(verifiedRuntime);
 
-    expect(await getStudyAiRuntime(userId)).toBe(verifiedRuntime);
-    expect(dependencies.runtime).toHaveBeenCalledExactlyOnceWith(userId);
+    const { signal } = new AbortController();
+    expect(await getStudyAiRuntime(userId, signal)).toBe(verifiedRuntime);
+    expect(dependencies.runtime).toHaveBeenCalledExactlyOnceWith(userId, signal);
     expect(dependencies.subscription).not.toHaveBeenCalled();
     expect(verifiedRuntime.complete).not.toHaveBeenCalled();
   });
@@ -97,5 +98,27 @@ describe('horário autorizado pelo plano armazenado no banco', () => {
     expect(await getUserOperatingHoursInfo(userId)).toEqual(await getOperatingHoursInfo());
     dependencies.subscription.mockRejectedValue(new Error('Subscription unavailable'));
     await expect(getUserOperatingHoursInfo(userId)).rejects.toThrow('Subscription unavailable');
+  });
+});
+
+describe('renovação e acesso Max são independentes', () => {
+  const paid = { stripe_subscription_id: 'sub_fixture', renews_at: expiresAt };
+
+  it('mantém acesso até o fim do período sem anunciar renovação após cancelamento', () => {
+    expect(toSubscriptionSummary(subscription({ ...paid, cancel_at_period_end: true, renews_at: null })))
+      .toMatchObject({ hasMaxAccess: true, trialEligible: false, currentPeriodEnd: new Date(expiresAt).toISOString(), renewsAt: null });
+  });
+
+  it.each([
+    { status: 'canceled' },
+    { current_period_end: outsideHours.toISOString() },
+  ])('não oferece nova avaliação nem renovação para plano encerrado %o', (changes) => {
+    expect(toSubscriptionSummary(subscription({ ...paid, ...changes })))
+      .toMatchObject({ hasMaxAccess: false, trialEligible: false, renewsAt: null });
+  });
+
+  it('mantém a próxima renovação de um plano ativo sem cancelamento', () => {
+    expect(toSubscriptionSummary(subscription({ ...paid, renews_at: null })))
+      .toMatchObject({ hasMaxAccess: true, trialEligible: false, renewsAt: new Date(expiresAt).toISOString() });
   });
 });

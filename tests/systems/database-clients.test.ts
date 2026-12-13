@@ -57,11 +57,11 @@ describe('ciclo de vida de clientes', () => {
 
   it('encaminha cookies renovados para a mesma requisição e preserva headers de proteção e cache', async () => {
     sdk.createServerClient.mockImplementation((_url, _key, options) => ({
-      auth: { getUser: async () => {
+      auth: { getClaims: async () => {
         options.cookies.setAll([{ name: 'session', value: 'refreshed', options: { httpOnly: true } }], {
           'cache-control': 'private, no-store', vary: 'Cookie',
         });
-        return { data: { user: null }, error: null };
+        return { data: { claims: {} }, error: null };
       } },
     }));
     const request = new NextRequest('https://site.test/conta', { headers: { cookie: 'session=expired' } });

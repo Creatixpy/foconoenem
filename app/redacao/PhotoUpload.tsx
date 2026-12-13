@@ -73,7 +73,7 @@ function PhotoGuidance() {
       <ul className="mt-2 space-y-1.5 text-sm text-[var(--text-3)]">
         {PHOTO_GUIDANCE.map((item) => (
           <li key={item} className="flex gap-2">
-            <span className="text-[var(--brand)]" aria-hidden="true">•</span>
+            <span className="text-(--brand-text)" aria-hidden="true">•</span>
             <span className="min-w-0">{item}</span>
           </li>
         ))}
@@ -316,7 +316,7 @@ export default function PhotoUpload({ onTextExtracted, currentText, disabled }: 
               )}
             </div>
 
-            <a href={previewUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-12 items-center py-3 text-sm text-[var(--brand-hover)] underline">Abrir foto em tamanho completo</a>
+            <a href={previewUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-12 items-center py-3 text-sm text-(--brand-text) underline">Abrir foto em tamanho completo</a>
             {optimized && (
               <p className="text-sm text-[var(--success)]">A foto foi otimizada no seu navegador antes do envio.</p>
             )}

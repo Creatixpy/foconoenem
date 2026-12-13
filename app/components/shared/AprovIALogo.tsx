@@ -50,10 +50,8 @@ export default function AprovIALogo({
       ) : null}
       <span
         className={`${dimensions.wordmark} font-display font-extrabold leading-none tracking-[-0.04em] text-[var(--text)]`}
-        aria-label="AprovIA"
       >
-        <span aria-hidden="true">Aprov</span>
-        <span className="text-[var(--ai)]" aria-hidden="true">IA</span>
+        Aprov<span className="text-[var(--ai)]">IA</span>
       </span>
     </span>
   );

@@ -5,7 +5,7 @@ import { createAdminClient } from '@/lib/db/server';
 import { handleApiError } from '@/lib/server/security';
 import { resolveRequestUserFromCookies } from '@/lib/server/auth-request';
 import { checkRateLimit } from '@/lib/server/rate-limit';
-import { ensureTrustedOrigin } from '@/lib/server/request-origin';
+import { ensureTrustedOrigin, getRequestOrigin } from '@/lib/server/request-origin';
 import { getStripe } from '@/lib/server/stripe';
 import {
   buildSubscriptionReturnUrl,
@@ -29,19 +29,17 @@ function isStripeCheckoutPaymentMethodError(error: unknown) {
 
 function canReuseOpenCheckoutSession(
   session: Awaited<ReturnType<ReturnType<typeof getStripe>['checkout']['sessions']['retrieve']>>,
-  trialEligible: boolean
+  trialEligible: boolean,
+  userId: string,
 ) {
-  if (!session.url || session.status !== 'open') {
+  if (!session.url || session.status !== 'open' || session.mode !== 'subscription' ||
+      session.client_reference_id !== userId) {
     return false;
   }
 
-  // Stripe returns `amount_total = 0` for a new subscription checkout with a free trial.
-  // If the user is still eligible but the open session already totals the first invoice,
-  // the session was created without trial and must be replaced.
-  if (trialEligible && session.amount_total !== 0) {
-    return false;
-  }
-
+  // Never reuse a trial checkout once this account has used its trial.
+  if (session.metadata?.trial_eligible !== String(trialEligible)) return false;
+  if (trialEligible && session.amount_total !== 0) return false;
   return true;
 }
 
@@ -98,7 +96,7 @@ export async function POST(request: NextRequest) {
       const openSession = await stripe.checkout.sessions.retrieve(
         existingSubscription.latest_checkout_session_id
       );
-      if (canReuseOpenCheckoutSession(openSession, trialEligible)) {
+      if (canReuseOpenCheckoutSession(openSession, trialEligible, auth.userId)) {
         return NextResponse.json({
           url: openSession.url,
           sessionId: openSession.id,
@@ -113,7 +111,7 @@ export async function POST(request: NextRequest) {
       existingSubscription
     );
 
-    const origin = request.nextUrl.origin;
+    const origin = getRequestOrigin(request) ?? request.nextUrl.origin;
     let session;
     try {
       session = await stripe.checkout.sessions.create(

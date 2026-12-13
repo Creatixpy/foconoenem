@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
     const destaque = destaqueParam === null ? undefined : destaqueParam === 'true';
 
     if (destaque === true) {
-      await refreshHighlightsIfDue();
+      await refreshHighlightsIfDue(request.signal);
     }
 
     const noticias = await listNoticias({

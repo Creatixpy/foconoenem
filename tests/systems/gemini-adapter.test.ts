@@ -50,7 +50,7 @@ describe('adaptador Gemini com cancelamento e fallback limitados', () => {
     });
 
     await expect(extractTextFromImage('local-image', 'image/jpeg', controller.signal)).rejects.toMatchObject({
-      kind: 'cancelled', attemptedModels: ['gemini-3.5-flash'],
+      kind: 'cancelled', attemptedModels: ['gemini-3.6-flash'],
     });
     expect(gemini.generateContent).toHaveBeenCalledTimes(1);
   });
@@ -72,7 +72,7 @@ describe('adaptador Gemini com cancelamento e fallback limitados', () => {
     await expect(extraction).resolves.toContain('Texto legível');
     expect(timedOutSignal?.aborted).toBe(true);
     expect(gemini.generateContent.mock.calls.map(([request]) => request.model)).toEqual([
-      'gemini-3.5-flash', 'gemini-2.5-flash',
+      'gemini-3.6-flash', 'gemini-3.5-flash-lite',
     ]);
     expect(gemini.initialize).toHaveBeenCalledWith(expect.objectContaining({
       httpOptions: { retryOptions: { attempts: 1 } },
@@ -85,8 +85,25 @@ describe('adaptador Gemini com cancelamento e fallback limitados', () => {
     gemini.generateContent.mockRejectedValueOnce({ status: 401 });
 
     await expect(extractTextFromImage('local-image', 'image/jpeg')).rejects.toMatchObject({
-      kind: 'configuration', attemptedModels: ['gemini-3.5-flash'],
+      kind: 'configuration', attemptedModels: ['gemini-3.6-flash'],
     });
     expect(gemini.generateContent).toHaveBeenCalledTimes(1);
   });
+});
+
+it('não devolve ao aluno uma transcrição cortada pelo limite de tokens', async () => {
+  const { extractTextFromImage } = await import('../../lib/ai/gemini');
+  gemini.generateContent.mockResolvedValueOnce({
+    candidates: [{ finishReason: 'MAX_TOKENS' }],
+    text: 'Primeira parte de uma redação interrompida',
+  }).mockResolvedValueOnce({ text: 'Texto completo da redação reconhecida no segundo modelo.' });
+  await expect(extractTextFromImage('local-image', 'image/jpeg')).resolves.toContain('Texto completo');
+  expect(gemini.generateContent).toHaveBeenCalledTimes(2);
+});
+
+it('um erro de requisição permanente prevalece sobre o tipo genérico da exceção', async () => {
+  const { extractTextFromImage } = await import('../../lib/ai/gemini');
+  gemini.generateContent.mockRejectedValueOnce(Object.assign(new TypeError('Bad payload'), { status: 400 }));
+  await expect(extractTextFromImage('local-image', 'image/jpeg')).rejects.toMatchObject({ kind: 'unavailable' });
+  expect(gemini.generateContent).toHaveBeenCalledTimes(1);
 });

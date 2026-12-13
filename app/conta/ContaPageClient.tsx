@@ -2,8 +2,10 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/lib/auth/context';
+import { createLatestRequest } from '@/lib/client/latest-request';
 import { accountTabFromQuery, accountTabHref } from '@/lib/client/workspace-navigation';
 import {
   MAX_PLAN_NAME,
@@ -13,20 +15,9 @@ import {
 } from '@/lib/constants/subscriptions';
 import { MAX_PLAN_BENEFITS } from '@/lib/constants/plans';
 import type { UserStatistics } from '@/lib/auth/types';
-import {
-  RadarChart,
-  PolarGrid,
-  PolarAngleAxis,
-  PolarRadiusAxis,
-  Radar,
-  ResponsiveContainer,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-} from 'recharts';
+
+const CompetencyRadar = dynamic(() => import('@/app/components/shared/StudyCharts').then((module) => module.CompetencyRadar), { ssr: false });
+const DisciplineBars = dynamic(() => import('@/app/components/shared/StudyCharts').then((module) => module.DisciplineBars), { ssr: false });
 
 /* ================================================================== */
 /*  Types                                                              */
@@ -167,7 +158,7 @@ function getInitials(name: string | null | undefined): string {
 
 function getScoreColor(score: number): string {
   if (score >= 800) return 'var(--success)';
-  if (score >= 600) return 'var(--brand)';
+  if (score >= 600) return 'var(--brand-text)';
   if (score >= 400) return 'var(--warning)';
   return 'var(--danger)';
 }
@@ -251,7 +242,11 @@ function AnimatedNumber({ value, suffix = '' }: { value: number; suffix?: string
   const [display, setDisplay] = useState(0);
 
   useEffect(() => {
-    if (value === 0) { setDisplay(0); return; }
+    if (value === 0) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const frame = requestAnimationFrame(() => setDisplay(value));
+      return () => cancelAnimationFrame(frame);
+    }
     const duration = 800;
     const steps = 30;
     const increment = value / steps;
@@ -266,7 +261,7 @@ function AnimatedNumber({ value, suffix = '' }: { value: number; suffix?: string
     return () => clearInterval(interval);
   }, [value]);
 
-  return <>{display}{suffix}</>;
+  return <>{value === 0 ? 0 : display}{suffix}</>;
 }
 
 /* ================================================================== */
@@ -419,7 +414,7 @@ function SubscriptionCard({
       <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-3">
-            <span className="inline-flex items-center rounded-full border border-[var(--brand)]/20 bg-[var(--brand)]/10 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-[var(--brand)]">
+            <span className="inline-flex items-center rounded-full border border-[var(--brand)]/20 bg-[var(--brand)]/10 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-(--brand-text)">
               Plano {subscription.planCode === 'max' ? MAX_PLAN_NAME : 'Gratuito'}
             </span>
             <span
@@ -452,7 +447,7 @@ function SubscriptionCard({
             </p>
           )}
           {subscription.status === 'trialing' && periodEnd && (
-            <p className="rounded-xl border border-[var(--brand)]/20 bg-[var(--brand)]/10 px-4 py-3 text-sm text-[var(--brand)]">
+            <p className="rounded-xl border border-[var(--brand)]/20 bg-[var(--brand)]/10 px-4 py-3 text-sm text-(--brand-text)">
               Seu teste grátis do {MAX_PLAN_NAME} está ativo até {periodEnd}.
             </p>
           )}
@@ -510,7 +505,7 @@ function SubscriptionCard({
           </button>
           <Link
             href="/planos"
-            className="inline-flex items-center justify-center rounded-xl border border-[var(--brand)]/25 px-4 py-3 text-sm font-medium text-[var(--brand)] transition-colors hover:bg-[var(--brand-soft)]"
+            className="inline-flex items-center justify-center rounded-xl border border-[var(--brand)]/25 px-4 py-3 text-sm font-medium text-(--brand-text) transition-colors hover:bg-[var(--brand-soft)]"
           >
             Comparar Free e Max
           </Link>
@@ -535,7 +530,7 @@ const COMPETENCY_NAMES = [
 function CompetencyChart({ stats }: { stats: UserStatistics }) {
   const data = COMPETENCY_NAMES.map((name, i) => {
     const key = `media_competencia${i + 1}` as keyof UserStatistics;
-    return { subject: name, value: (stats[key] as number | null) ?? 0, fullMark: 200 };
+    return { subject: name, value: (stats[key] as number | null) ?? 0 };
   });
 
   return (
@@ -543,23 +538,7 @@ function CompetencyChart({ stats }: { stats: UserStatistics }) {
       <h3 className="text-base font-semibold text-[var(--text)] mb-1">Competências</h3>
       <p className="text-xs text-[var(--text-3)] mb-6">Média por competência ENEM (máx. 200)</p>
       <div className="w-full h-[300px]">
-        <ResponsiveContainer width="100%" height="100%">
-          <RadarChart data={data} cx="50%" cy="50%" outerRadius="70%">
-            <PolarGrid stroke="var(--border)" />
-            <PolarAngleAxis
-              dataKey="subject"
-              tick={{ fill: 'var(--text-3)', fontSize: 11 }}
-            />
-            <PolarRadiusAxis angle={90} domain={[0, 200]} tick={false} axisLine={false} />
-            <Radar
-              dataKey="value"
-              stroke="var(--brand)"
-              fill="var(--brand)"
-              fillOpacity={0.15}
-              strokeWidth={2}
-            />
-          </RadarChart>
-        </ResponsiveContainer>
+        <CompetencyRadar data={data} average />
       </div>
     </div>
   );
@@ -592,35 +571,7 @@ function DisciplineChart({ stats }: { stats: UserStatistics }) {
       <h3 className="text-base font-semibold text-[var(--text)] mb-1">Taxa de acerto por disciplina</h3>
       <p className="text-xs text-[var(--text-3)] mb-6">Percentual de acerto (%)</p>
       <div className="w-full h-[260px]">
-        <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={data} barCategoryGap="30%">
-            <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-            <XAxis
-              dataKey="name"
-              tick={{ fill: 'var(--text-3)', fontSize: 11 }}
-              axisLine={{ stroke: 'var(--border)' }}
-              tickLine={false}
-            />
-            <YAxis
-              domain={[0, 100]}
-              tick={{ fill: 'var(--text-3)', fontSize: 11 }}
-              axisLine={false}
-              tickLine={false}
-              width={35}
-            />
-            <Tooltip
-              contentStyle={{
-                backgroundColor: 'var(--surface)',
-                border: '1px solid var(--border)',
-                borderRadius: '12px',
-                fontSize: '13px',
-                color: 'var(--text)',
-              }}
-              formatter={(value) => [`${value}%`, 'Acerto']}
-            />
-            <Bar dataKey="taxa" fill="var(--brand)" radius={[6, 6, 0, 0]} />
-          </BarChart>
-        </ResponsiveContainer>
+        <DisciplineBars data={data} />
       </div>
     </div>
   );
@@ -651,7 +602,7 @@ function EssayRow({ essay, compact }: { essay: EssaySummary; compact?: boolean }
         <p className="text-xs text-[var(--text-3)]">{formatDate(essay.created_at)}</p>
       </div>
       {!compact && (
-        <span className="text-[var(--text-3)] group-hover:text-[var(--brand)] transition-colors shrink-0">
+        <span className="text-[var(--text-3)] group-hover:text-(--brand-text-hover) transition-colors shrink-0">
           <ExternalLinkIcon />
         </span>
       )}
@@ -688,7 +639,7 @@ function OverviewTab({ stats, essays }: { stats: UserStatistics | null; essays: 
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-base font-semibold text-[var(--text)]">Redações recentes</h3>
           {essays.length > 0 && (
-            <Link href="/conta?aba=redacoes" className="inline-flex min-h-12 items-center text-sm font-medium text-[var(--brand-hover)] hover:underline transition-colors">
+            <Link href="/conta?aba=redacoes" className="inline-flex min-h-12 items-center text-sm font-medium text-(--brand-text) hover:underline transition-colors">
               Ver todas →
             </Link>
           )}
@@ -748,7 +699,7 @@ function QuizHistory({ quizzes }: { quizzes: QuizSummary[] }) {
                 {quiz.unanswered_questions > 0 && ` · ${quiz.unanswered_questions} em branco`}
               </p>
             </div>
-            <span className="shrink-0 text-lg font-bold tabular-nums text-[var(--brand-hover)]" aria-label={`Aproveitamento: ${quiz.score}%`}>{quiz.score}%</span>
+            <span className="shrink-0 text-lg font-bold tabular-nums text-(--brand-text)"><span className="sr-only">Aproveitamento: </span>{quiz.score}%</span>
           </li>
         ))}
       </ul>
@@ -783,7 +734,7 @@ function QuestionsTab({ stats, quizzes }: { stats: UserStatistics | null; quizze
         </div>
         <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 text-center">
           <p className="text-xs font-medium text-[var(--text-3)] uppercase tracking-wider mb-1">Taxa de acerto</p>
-          <p className="text-2xl font-bold text-[var(--brand)]">{Math.round(stats.taxa_acerto ?? 0)}%</p>
+          <p className="text-2xl font-bold text-(--brand-text)">{Math.round(stats.taxa_acerto ?? 0)}%</p>
         </div>
       </div>
 
@@ -830,9 +781,15 @@ function QuestionsTab({ stats, quizzes }: { stats: UserStatistics | null; quizze
 /* ================================================================== */
 
 export default function ContaPageClient() {
+  const auth = useAuth();
+  const checkout = useSearchParams().get('subscription');
+  return <Dashboard key={`${auth.user?.id}:${checkout}`} auth={auth} checkout={checkout} />;
+}
+
+function Dashboard({ auth, checkout }: { auth: ReturnType<typeof useAuth>; checkout: string | null }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { user, profile, initialized, loading: authLoading, signOut } = useAuth();
+  const { user, profile, initialized, loading: authLoading, signOut } = auth;
 
   const [data, setData] = useState<ContaData | null>(null);
   const [dataLoading, setDataLoading] = useState(true);
@@ -844,8 +801,10 @@ export default function ContaPageClient() {
   const [deleteSubmitting, setDeleteSubmitting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
   const [subscriptionAction, setSubscriptionAction] = useState<'checkout' | 'portal' | null>(null);
-  const [subscriptionError, setSubscriptionError] = useState('');
-  const [subscriptionMessage, setSubscriptionMessage] = useState('');
+  const [subscriptionError, setSubscriptionError] = useState(checkout === 'canceled'
+    ? 'Assinatura cancelada antes da conclusão. Você pode tentar novamente quando quiser.' : '');
+  const [subscriptionMessage, setSubscriptionMessage] = useState(checkout === 'success'
+    ? 'Checkout concluído. Estamos sincronizando sua assinatura Max.' : '');
 
   // Auth guard
   useEffect(() => {
@@ -854,44 +813,39 @@ export default function ContaPageClient() {
     }
   }, [initialized, user, router]);
 
-  // Fetch dashboard data
-  const fetchData = useCallback(async () => {
+  const [requests] = useState(createLatestRequest);
+  const fetchData = useCallback(() => {
+    const request = requests.begin();
+    return fetch('/api/conta/dados', { signal: request.signal, cache: 'no-store' })
+      .then((response) => {
+        if (!response.ok) throw new Error('Erro ao carregar dados');
+        return response.json();
+      })
+      .then((json) => {
+        if (!request.isCurrent()) return;
+        setData(json);
+        setDataError('');
+      })
+      .catch(() => {
+        if (request.isCurrent()) setDataError('Não foi possível carregar seus dados.');
+      })
+      .finally(() => {
+        if (!request.isCurrent()) return;
+        setDataLoading(false);
+        request.finish();
+      });
+  }, [requests]);
+
+  const userId = user?.id;
+  useEffect(() => {
+    if (initialized && userId) void fetchData();
+    return () => requests.cancel();
+  }, [initialized, userId, fetchData, requests]);
+
+  function reloadData() {
     setDataLoading(true);
-    setDataError('');
-    try {
-      const res = await fetch('/api/conta/dados');
-      if (!res.ok) throw new Error('Erro ao carregar dados');
-      const json = await res.json();
-      setData(json);
-    } catch {
-      setDataError('Não foi possível carregar seus dados.');
-    } finally {
-      setDataLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (initialized && user) fetchData();
-  }, [initialized, user, fetchData]);
-
-  useEffect(() => {
-    const subscriptionState = searchParams.get('subscription');
-    if (subscriptionState === 'success') {
-      setSubscriptionMessage('Checkout concluído. Estamos sincronizando sua assinatura Max.');
-      setSubscriptionError('');
-      void fetchData();
-      return;
-    }
-
-    if (subscriptionState === 'canceled') {
-      setSubscriptionMessage('');
-      setSubscriptionError('Assinatura cancelada antes da conclusão. Você pode tentar novamente quando quiser.');
-      return;
-    }
-
-    setSubscriptionMessage('');
-    setSubscriptionError('');
-  }, [fetchData, searchParams]);
+    return fetchData();
+  }
 
   // Recalculate stats
   async function handleRecalculate() {
@@ -899,7 +853,7 @@ export default function ContaPageClient() {
     try {
       const res = await fetch('/api/conta/recalcular', { method: 'POST' });
       if (!res.ok) throw new Error('Erro');
-      await fetchData();
+      await reloadData();
     } catch {
       // silent — data will just not refresh
     } finally {
@@ -1056,7 +1010,7 @@ export default function ContaPageClient() {
 
             {/* Level badge + XP bar */}
             <div className="mt-4 flex items-center gap-3">
-              <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-[var(--brand)]/10 text-[var(--brand)] border border-[var(--brand)]/20">
+              <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-[var(--brand)]/10 text-(--brand-text) border border-[var(--brand)]/20">
                 Estudante Nível {level}
               </span>
               <div className="flex items-center gap-2 flex-1 max-w-[200px]">
@@ -1119,7 +1073,7 @@ export default function ContaPageClient() {
         <div role="alert" className="rounded-2xl border border-[var(--danger)]/30 bg-[var(--danger-soft)] p-5 flex items-center gap-3">
           <span className="text-[var(--danger)]"><AlertTriangleIcon /></span>
           <span className="text-sm text-[var(--danger)] flex-1">{dataError}</span>
-          <button onClick={fetchData} className="text-sm font-medium text-[var(--brand)] hover:underline">
+          <button onClick={reloadData} className="text-sm font-medium text-(--brand-text) hover:underline">
             Tentar novamente
           </button>
         </div>

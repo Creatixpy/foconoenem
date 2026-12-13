@@ -122,7 +122,7 @@ export default function TermosPage() {
             <p className="mb-3 text-sm text-text-2">
               Questões sobre uso da plataforma ou funcionamento geral podem ser enviadas para:
             </p>
-            <a href="mailto:creatixpy@gmail.com" className="text-sm text-brand hover:text-brand-hover">
+            <a href="mailto:creatixpy@gmail.com" className="text-sm text-(--brand-text) hover:text-(--brand-text-hover)">
               creatixpy@gmail.com
             </a>
           </div>

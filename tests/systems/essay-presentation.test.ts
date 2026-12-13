@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { essaySubmitReason, hasMeaningfulEssayDraft, themeRequirementState, wordCountState, wordRequirementState } from '../../app/redacao/essay-presentation';
+import { essaySubmitLabel, essaySubmitReason, hasMeaningfulEssayDraft, themeRequirementState, wordCountState, wordRequirementState } from '../../app/redacao/essay-presentation';
 import { EMPTY_ESSAY_DRAFT } from '../../lib/contracts/student-drafts';
 import { essayValidation } from '../../lib/contracts/essay-input';
 
@@ -23,6 +23,10 @@ describe('orientação para envio da redação', () => {
     expect(essaySubmitReason({ ...ready, secondsToRetry: 23, words: 0 })).toContain('23s');
     expect(essaySubmitReason({ ...ready, correcting: true, secondsToRetry: 23 })).toContain('em andamento');
     expect(essaySubmitReason({ ...ready, isOpen: false })).toContain('Brasília');
+    const recovery = { ...ready, isOpen: false, recovering: true, themeMode: 'manual' as const, manualTheme: 'Educação' };
+    expect(essaySubmitLabel(recovery)).toBe('Recuperar correção');
+    expect(essaySubmitReason(recovery)).toContain('recuperar');
+    expect(essaySubmitLabel({ ...recovery, secondsToRetry: 10 })).toContain('10s');
   });
   it('mantém a trava técnica de caracteres mesmo com quantidade válida de palavras', () => {
     const exact = 'a'.repeat(4802) + ' a'.repeat(99);

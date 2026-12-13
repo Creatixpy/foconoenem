@@ -37,37 +37,46 @@ export function useNoticias(pageSize = 9, initialNoticias: NoticiaAPI[] = EMPTY_
   const [offset, setOffset] = useState(initialNoticias.length);
   const [hasMore, setHasMore] = useState(initialNoticias.length >= pageSize);
 
-  const fetchPage = useCallback(async (currentOffset: number, append: boolean) => {
+  const fetchPage = useCallback((currentOffset: number, append: boolean) => {
     const request = requests.begin();
-    setLoadingMore(append);
-    setLoading(!append);
-    setError(null);
-    setMoreError(null);
-    try {
-      const params = new URLSearchParams({ limit: String(pageSize), offset: String(currentOffset) });
-      const items = await readNews(await fetch(`/api/noticias?${params}`, { signal: request.signal }));
-      if (!request.isCurrent()) return;
-      setNoticias((previous) => deduplicateById(append ? [...previous, ...items] : items));
-      setHasMore(items.length >= pageSize);
-      // Advance by the raw page length, not the deduplicated length. Failure keeps this offset.
-      setOffset(currentOffset + items.length);
-    } catch (failure) {
-      if (!request.isCurrent()) return;
-      const message = failureMessage(failure);
-      if (append) setMoreError(message);
-      else setError(message);
-    } finally {
-      if (request.isCurrent()) { setLoading(false); setLoadingMore(false); request.finish(); }
-    }
+    const params = new URLSearchParams({ limit: String(pageSize), offset: String(currentOffset) });
+    return fetch(`/api/noticias?${params}`, { signal: request.signal })
+      .then(readNews)
+      .then((items) => {
+        if (!request.isCurrent()) return;
+        setNoticias((previous) => deduplicateById(append ? [...previous, ...items] : items));
+        setHasMore(items.length >= pageSize);
+        // Advance by raw page length only after success. A retry keeps its offset.
+        setOffset(currentOffset + items.length);
+      })
+      .catch((failure) => {
+        if (!request.isCurrent()) return;
+        if (append) setMoreError(failureMessage(failure));
+        else setError(failureMessage(failure));
+      })
+      .finally(() => {
+        if (!request.isCurrent()) return;
+        setLoading(false);
+        setLoadingMore(false);
+        request.finish();
+      });
   }, [pageSize, requests]);
   useEffect(() => {
     if (initialNoticias.length === 0) void fetchPage(0, false);
     return () => requests.cancel();
   }, [fetchPage, initialNoticias.length, requests]);
   const loadMore = useCallback(() => {
-    if (!requests.isPending() && hasMore) void fetchPage(offset, true);
+    if (requests.isPending() || !hasMore) return;
+    setLoadingMore(true);
+    setMoreError(null);
+    void fetchPage(offset, true);
   }, [offset, hasMore, fetchPage, requests]);
-  const refetch = useCallback(() => { void fetchPage(0, false); }, [fetchPage]);
+  const refetch = useCallback(() => {
+    setLoading(true);
+    setError(null);
+    setMoreError(null);
+    void fetchPage(0, false);
+  }, [fetchPage]);
   return { noticias, loading, loadingMore, error, moreError, hasMore, loadMore, refetch };
 }
 
@@ -76,48 +85,30 @@ export function useDestaques(limit = 3, initialDestaques: NoticiaAPI[] = EMPTY_N
   const [destaques, setDestaques] = useState(initialDestaques);
   const [loading, setLoading] = useState(initialDestaques.length === 0);
   const [error, setError] = useState<string | null>(null);
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(() => {
     const request = requests.begin();
-    setError(null);
-    try {
-      const items = await readNews(await fetch(`/api/noticias?destaque=true&limit=${limit}&offset=0`, { signal: request.signal }));
-      if (request.isCurrent()) setDestaques(deduplicateById(items));
-    } catch (failure) {
-      if (request.isCurrent()) setError(failureMessage(failure));
-    } finally {
-      if (request.isCurrent()) { setLoading(false); request.finish(); }
-    }
-  }, [limit, requests]);
-  useEffect(() => { void refresh(); return () => requests.cancel(); }, [refresh, requests]);
-  return { destaques, loading, error, refresh };
-}
-
-export function useNoticia(slug: string) {
-  const [requests] = useState(createLatestRequest);
-  const [noticia, setNoticia] = useState<NoticiaAPI | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    const request = requests.begin();
-    setLoading(!!slug);
-    setError(null);
-    setNoticia(null);
-    if (slug) void (async () => {
-      try {
-        const response = await fetch(`/api/noticias/${encodeURIComponent(slug)}`, { signal: request.signal });
-        const data = await response.json().catch(() => null);
-        if (response.status === 404) throw new ApiError('Notícia não encontrada.', 'invalid');
-        if (!response.ok) throw apiError(response, data, 'Não foi possível carregar a notícia. Tente novamente.');
-        if (request.isCurrent()) setNoticia(data.noticia ?? null);
-      } catch (failure) {
+    return fetch(`/api/noticias?destaque=true&limit=${limit}&offset=0`, { signal: request.signal })
+      .then(readNews)
+      .then((items) => {
+        if (!request.isCurrent()) return;
+        setDestaques(deduplicateById(items));
+        setError(null);
+      })
+      .catch((failure) => {
         if (request.isCurrent()) setError(failureMessage(failure));
-      } finally {
-        if (request.isCurrent()) { setLoading(false); request.finish(); }
-      }
-    })();
+      })
+      .finally(() => {
+        if (!request.isCurrent()) return;
+        setLoading(false);
+        request.finish();
+      });
+  }, [limit, requests]);
+  useEffect(() => {
+    // This endpoint also checks whether the daily highlights need refreshing.
+    void refresh();
     return () => requests.cancel();
-  }, [slug, requests]);
-  return { noticia, loading, error };
+  }, [refresh, requests]);
+  return { destaques, loading, error, refresh };
 }
 
 function useNewsQuery<T>(initial: T, run: (query: string, signal: AbortSignal) => Promise<T>) {
@@ -177,25 +168,4 @@ export function useBuscaNoticias() {
 export function useBuscaIA() {
   const { result: content, ...rest } = useNewsQuery<string | null>(null, searchAI);
   return { content, ...rest };
-}
-
-export function useRelatedNoticias(tags: string[], excludeSlug: string, limit = 3) {
-  const [requests] = useState(createLatestRequest);
-  const [related, setRelated] = useState<NoticiaAPI[]>(EMPTY_NEWS);
-  const [loading, setLoading] = useState(tags.length > 0);
-  const tag = tags[0] ?? '';
-  useEffect(() => {
-    const request = requests.begin();
-    setLoading(!!tag);
-    setRelated(EMPTY_NEWS);
-    if (tag) void (async () => {
-      try {
-        const items = await readNews(await fetch(`/api/noticias?tag=${encodeURIComponent(tag)}&limit=${limit + 1}&offset=0`, { signal: request.signal }));
-        if (request.isCurrent()) setRelated(deduplicateById(items).filter((item) => item.slug !== excludeSlug).slice(0, limit));
-      } catch { /* Related content is optional. */ }
-      finally { if (request.isCurrent()) { setLoading(false); request.finish(); } }
-    })();
-    return () => requests.cancel();
-  }, [tag, excludeSlug, limit, requests]);
-  return { related: tag ? related : EMPTY_NEWS, loading: !!tag && loading };
 }

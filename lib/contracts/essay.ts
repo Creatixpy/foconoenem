@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { essayValidation, manualThemeValidation } from './essay-input';
 
 export const competenceScoreSchema = z.union([
   z.literal(0),
@@ -50,12 +51,19 @@ export const supportTextsSchema = z.strictObject({
   textoApoio2: z.string().trim().min(40).max(3_000),
 });
 
+function validatedText(validate: (text: string) => string) {
+  return z.string().superRefine((value, context) => {
+    const message = validate(value);
+    if (message) context.addIssue({ code: 'custom', message });
+  });
+}
+
 export const essaySubmissionSchema = z.strictObject({
   submissionId: z.uuid(),
-  redacao: z.string().trim().min(50).max(5_000),
+  redacao: validatedText(essayValidation),
   theme: z.discriminatedUnion('mode', [
     z.strictObject({ mode: z.literal('generated'), id: z.uuid() }),
-    z.strictObject({ mode: z.literal('manual'), tema: z.string().trim().min(5).max(300) }),
+    z.strictObject({ mode: z.literal('manual'), tema: validatedText(manualThemeValidation).trim() }),
   ]),
 });
 

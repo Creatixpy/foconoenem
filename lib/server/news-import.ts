@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { runQuery } from '@/lib/db/query';
 import { createHash } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/types/supabase';
@@ -184,25 +185,20 @@ export async function fetchNewsApiArticles(options: {
   url.searchParams.set('from', fromDate.toISOString());
   url.searchParams.set('pageSize', '40');
 
-  try {
-    const response = await fetch(url.toString(), {
-      headers: { 'X-Api-Key': apiKey },
-      cache: 'no-store',
-      signal,
-    });
+  const response = await fetch(url.toString(), {
+    headers: { 'X-Api-Key': apiKey },
+    cache: 'no-store',
+    signal,
+  });
 
-    const payload = (await response.json()) as NewsApiResponse;
+  const payload = (await response.json()) as NewsApiResponse;
 
-    if (!response.ok || payload.status !== 'ok') {
-      const detail = payload.status === 'error' ? payload.message ?? payload.code : 'erro_newsapi';
-      throw new Error(detail ?? 'Falha ao consultar NewsAPI');
-    }
-
-    return payload.articles;
-  } catch (error) {
-    console.error('Falha ao consultar NewsAPI:', error);
-    throw error;
+  if (!response.ok || payload.status !== 'ok') {
+    const detail = payload.status === 'error' ? payload.message ?? payload.code : 'erro_newsapi';
+    throw new Error(detail ?? 'Falha ao consultar NewsAPI');
   }
+
+  return payload.articles;
 }
 
 export async function findExistingSlugs(
@@ -210,17 +206,8 @@ export async function findExistingSlugs(
   slugs: string[],
   signal?: AbortSignal
 ): Promise<Set<string>> {
-  let query = client.from('noticias').select('slug').in('slug', slugs);
-  if (signal) {
-    query = query.abortSignal(signal);
-  }
-
-  const { data, error } = await query;
-
-  if (error) {
-    throw error;
-  }
-
+  const data = await runQuery((deadline) => client.from('noticias')
+    .select('slug').in('slug', slugs).abortSignal(deadline), 'default', signal);
   return new Set(data?.map((item) => item.slug) ?? []);
 }
 
@@ -229,16 +216,7 @@ export async function insertNewsRecords(
   records: NormalizedNewsRecord[],
   signal?: AbortSignal
 ): Promise<number> {
-  let query = client.from('noticias').insert(records).select('id');
-  if (signal) {
-    query = query.abortSignal(signal);
-  }
-
-  const { data, error } = await query;
-
-  if (error) {
-    throw error;
-  }
-
+  const data = await runQuery((deadline) => client.from('noticias')
+    .insert(records).select('id').abortSignal(deadline), 'default', signal);
   return data?.length ?? 0;
 }

@@ -123,7 +123,7 @@ export default function PrivacidadePage() {
               Para solicitações de privacidade, envie um email com identificação mínima do pedido e contexto da conta.
             </p>
             <div className="flex flex-wrap items-center gap-4 text-sm">
-              <a href="mailto:creatixpy@gmail.com" className="text-brand hover:text-brand-hover">
+              <a href="mailto:creatixpy@gmail.com" className="text-(--brand-text) hover:text-(--brand-text-hover)">
                 creatixpy@gmail.com
               </a>
             </div>

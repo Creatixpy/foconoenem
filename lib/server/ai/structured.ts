@@ -1,5 +1,7 @@
 import 'server-only';
 
+import { InvalidAiOutput } from '@/lib/ai/groq';
+import { runGroqAttempts } from '@/lib/ai/retry';
 import type { z } from 'zod';
 import type { UserAiRuntime } from '@/lib/server/ai/provider';
 
@@ -16,47 +18,24 @@ type StructuredCompletionInput<TSchema extends z.ZodType> = {
 export async function requestStructuredCompletion<TSchema extends z.ZodType>(
   input: StructuredCompletionInput<TSchema>
 ): Promise<{ data: z.infer<TSchema>; provider: string; model: string }> {
-  let validationError = 'schema inválido';
-
-  for (let validationAttempt = 0; validationAttempt < 2; validationAttempt += 1) {
-    let response;
-    try {
-      response = await input.runtime.complete({
-        label: `${input.label}:validation-${validationAttempt + 1}`,
-        messages: [
-          { role: 'system', content: input.system },
-          { role: 'user', content: input.user },
-        ],
-        temperature: input.temperature,
-        maxTokens: input.maxTokens,
-        topP: 1,
-        expectJson: true,
-        maxAttempts: 1,
-        providerOffset: validationAttempt,
-      });
-    } catch (error) {
-      const retryable =
-        error instanceof Error &&
-        'retryable' in error &&
-        (error as Error & { retryable?: boolean }).retryable === true;
-      if (!retryable || validationAttempt === 1) throw error;
-      validationError = 'falha transitória do provedor';
-      continue;
-    }
-
+  return runGroqAttempts(async (attempt) => {
+    const response = await input.runtime.complete({
+      label: input.label,
+      messages: [
+        { role: 'system', content: input.system },
+        { role: 'user', content: input.user },
+      ],
+      temperature: input.temperature,
+      maxTokens: input.maxTokens,
+      topP: 1,
+      expectJson: true,
+      maxAttempts: 1,
+      providerOffset: attempt,
+    });
     const validation = parseStructuredJson(input.schema, response.content);
-    if (validation.success) {
-      return {
-        data: validation.data,
-        provider: response.provider,
-        model: response.model,
-      };
-    }
-
-    validationError = validation.error;
-  }
-
-  throw new Error(`A IA retornou dados inválidos: ${validationError}`);
+    if (!validation.success) throw new InvalidAiOutput(`A IA retornou dados inválidos: ${validation.error}`);
+    return { data: validation.data, provider: response.provider, model: response.model };
+  }, input.runtime.signal);
 }
 
 export function parseStructuredJson<TSchema extends z.ZodType>(

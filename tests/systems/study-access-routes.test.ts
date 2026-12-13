@@ -28,7 +28,7 @@ import { calculateOperatingHours } from '../../lib/contracts/operating-hours';
 const userId = '01928cf9-4aca-4037-8ba0-673edc94be5a';
 const operationId = '161cfc57-9270-45cc-b527-b15706f890d2';
 const scenarios = [
-  { name: 'correção', path: '/api/corrigir', handler: correctEssay, limit: 5, status: 200, payload: { submissionId: operationId, redacao: 'Redação suficientemente longa que apresenta uma discussão sobre desafios sociais.', theme: { mode: 'manual', tema: 'Os desafios da educação brasileira' } } },
+  { name: 'correção', path: '/api/corrigir', handler: correctEssay, limit: 5, status: 200, payload: { submissionId: operationId, redacao: 'Os desafios da educação brasileira exigem políticas públicas de inclusão. '.repeat(10), theme: { mode: 'manual', tema: 'Os desafios da educação brasileira' } } },
   { name: 'tema', path: '/api/gerar-tema', handler: generateTheme, limit: 3, status: 200, payload: {} },
   { name: 'simulado', path: '/api/questoes', handler: prepareQuiz, limit: 5, status: 201, payload: { requestId: operationId, disciplines: ['Matemática'] } },
 ];
@@ -54,10 +54,11 @@ afterEach(() => vi.resetAllMocks());
 
 describe.each(scenarios)('disponibilidade do endpoint de $name', ({ path, handler, payload, limit, status }) => {
   it('executa com runtime Max autorizado e conserva a quota original', async () => {
-    const response = await handler(request(path, payload));
+    const incoming = request(path, payload);
+    const response = await handler(incoming);
     expect(response.status).toBe(status);
     expect(dependencies.rateLimit).toHaveBeenCalledExactlyOnceWith(userId, path, limit, 1);
-    expect(dependencies.runtime).toHaveBeenCalledExactlyOnceWith(userId);
+    expect(dependencies.runtime).toHaveBeenCalledExactlyOnceWith(userId, incoming.signal);
   });
 
   it('traduz a recusa de horário Free em 403', async () => {
@@ -78,6 +79,19 @@ describe.each(scenarios)('disponibilidade do endpoint de $name', ({ path, handle
     expect(dependencies.prepare).not.toHaveBeenCalled();
     expect(dependencies.theme).not.toHaveBeenCalled();
   });
+});
+
+it.each([
+  'texto '.repeat(99),
+  'texto '.repeat(501),
+  'a'.repeat(4802) + ' a'.repeat(99) + ' ',
+  'texto '.repeat(100) + '\0',
+])('rejeita redação inválida antes de consumir quota ou iniciar uma correção', async (redacao) => {
+  const response = await correctEssay(request('/api/corrigir', { ...scenarios[0].payload, redacao }));
+  expect(response.status).toBe(400);
+  expect(await response.json()).toMatchObject({ error: 'invalid_request' });
+  expect(dependencies.rateLimit).not.toHaveBeenCalled();
+  expect(dependencies.correct).not.toHaveBeenCalled();
 });
 
 it('replays canônicos continuam disponíveis sem depender da consulta de plano/horário', async () => {

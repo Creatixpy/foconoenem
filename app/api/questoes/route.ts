@@ -74,7 +74,7 @@ export async function POST(request: NextRequest) {
         cleanupGeneratedQuestionsIfDue(),
       ]);
     });
-    const quiz = await prepareQuiz(adminClient, () => getStudyAiRuntime(auth.userId), {
+    const quiz = await prepareQuiz(adminClient, () => getStudyAiRuntime(auth.userId, request.signal), {
       userId: auth.userId,
       requestId: parsed.data.requestId,
       disciplines: [...new Set(parsed.data.disciplines)],
@@ -93,8 +93,8 @@ export async function POST(request: NextRequest) {
         { status: 403 }
       );
     }
-    console.error('Falha ao preparar simulado:', error);
     const status = error instanceof QuizRepositoryError && error.kind === 'conflict' ? 409 : 503;
+    if (status === 503 && !request.signal.aborted) console.error('Falha ao preparar simulado.');
     return NextResponse.json(
       {
         error: status === 409 ? 'request_conflict' : 'quiz_unavailable',
@@ -133,7 +133,9 @@ export async function PATCH(request: NextRequest) {
     });
     return NextResponse.json({ result });
   } catch (error) {
-    console.error('Falha ao finalizar simulado:', error);
+    if (!(error instanceof QuizRepositoryError) || error.kind === 'database') {
+      console.error('Falha ao finalizar simulado.');
+    }
     if (error instanceof QuizRepositoryError) {
       const statusByKind = {
         not_found: 404,

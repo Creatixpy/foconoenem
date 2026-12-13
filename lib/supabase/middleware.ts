@@ -33,6 +33,8 @@ export async function updateSession(request: NextRequest) {
     },
   });
 
-  await supabase.auth.getUser();
+  // Refresh the request cookies here. Protected handlers still verify the
+  // current user with Auth, including revocations after the JWT was issued.
+  await supabase.auth.getClaims();
   return response;
 }

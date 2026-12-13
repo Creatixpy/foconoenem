@@ -232,7 +232,7 @@ export default function RegisterForm() {
           href={AUTH_PATHS.LOGIN}
           className="
             inline-flex mt-8 px-6 py-2.5 rounded-xl text-sm font-medium
-            text-[var(--brand)] border border-[var(--brand)]/30
+            text-(--brand-text) border border-[var(--brand)]/30
             hover:bg-[var(--brand)]/10 transition-colors
           "
         >
@@ -383,7 +383,7 @@ export default function RegisterForm() {
             <button
               type="button"
               onClick={() => setShowPassword(!showPassword)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-3)] hover:text-[var(--text-2)] transition-colors"
+              className="absolute right-0.5 top-1/2 grid size-10 -translate-y-1/2 place-items-center rounded-lg text-[var(--text-3)] hover:text-[var(--text-2)] transition-colors"
               aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
             >
               {showPassword ? <EyeOffIcon /> : <EyeIcon />}
@@ -448,9 +448,9 @@ export default function RegisterForm() {
           />
           <span className="text-xs text-[var(--text-3)] leading-relaxed">
             Concordo com os{' '}
-            <Link href="/termos" className="text-[var(--brand)] hover:underline">Termos de Uso</Link>
+            <Link href="/termos" className="text-(--brand-text) hover:underline">Termos de Uso</Link>
             {' '}e{' '}
-            <Link href="/privacidade" className="text-[var(--brand)] hover:underline">Privacidade</Link>
+            <Link href="/privacidade" className="text-(--brand-text) hover:underline">Privacidade</Link>
           </span>
         </label>
 
@@ -476,7 +476,7 @@ export default function RegisterForm() {
       {/* Footer */}
       <p className="mt-8 text-center text-sm text-[var(--text-3)]">
         Já tem conta?{' '}
-        <Link href={AUTH_PATHS.LOGIN} className="font-medium text-[var(--brand)] hover:text-[var(--brand-hover)] transition-colors">
+        <Link href={AUTH_PATHS.LOGIN} className="font-medium text-(--brand-text) hover:text-(--brand-text-hover) transition-colors">
           Entrar →
         </Link>
       </p>

@@ -15,8 +15,8 @@ describe('roteamento e preparação do OCR', () => {
 
     const result = await routeOcrModels(extract);
 
-    expect(result.model).toBe('gemini-3.5-flash');
-    expect(result.attemptedModels).toEqual(['gemini-3.5-flash']);
+    expect(result.model).toBe('gemini-3.6-flash');
+    expect(result.attemptedModels).toEqual(['gemini-3.6-flash']);
     expect(extract).toHaveBeenCalledTimes(1);
   });
 
@@ -24,10 +24,10 @@ describe('roteamento e preparação do OCR', () => {
     const calls: OcrModel[] = [];
     const extract = vi.fn(async (model: OcrModel) => {
       calls.push(model);
-      if (model === 'gemini-3.5-flash') {
+      if (model === 'gemini-3.6-flash') {
         throw new OcrProviderError(model, 'retryable', 429);
       }
-      if (model === 'gemini-2.5-flash') return '[EMPTY]';
+      if (model === 'gemini-3.5-flash-lite') return '[EMPTY]';
       return 'Texto final legível retornado pelo modelo de maior capacidade diária.';
     });
 
@@ -44,7 +44,7 @@ describe('roteamento e preparação do OCR', () => {
 
     await expect(routeOcrModels(fatalExtract)).rejects.toMatchObject({
       kind: 'unavailable',
-      attemptedModels: ['gemini-3.5-flash'],
+      attemptedModels: ['gemini-3.6-flash'],
     });
     expect(fatalExtract).toHaveBeenCalledTimes(1);
 

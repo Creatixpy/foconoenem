@@ -54,9 +54,8 @@ export async function POST(request: NextRequest) {
   let event: Stripe.Event;
   try {
     event = getStripe().webhooks.constructEvent(body, signature, webhookSecret);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'Falha na assinatura do webhook.';
-    return NextResponse.json({ error: message }, { status: 400 });
+  } catch {
+    return NextResponse.json({ error: 'Assinatura do webhook inválida.' }, { status: 400 });
   }
 
   if (isSubscriptionWebhookEvent(event)) {
@@ -65,6 +64,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ received: true, status: 'ignored' });
     }
 
+    let claimed = false;
     try {
       const claim = await claimSubscriptionEvent(adminClient, insertPayload);
       if (claim === 'duplicate') {
@@ -74,6 +74,7 @@ export async function POST(request: NextRequest) {
         return inProgressResponse();
       }
 
+      claimed = true;
       const result = await processSubscriptionWebhookEvent(adminClient, event);
       await updateSubscriptionEvent(adminClient, event.id, {
         status: result.status,
@@ -90,15 +91,17 @@ export async function POST(request: NextRequest) {
         status: result.status,
         reason: result.reason ?? null,
       });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Erro ao processar assinatura.';
-      try {
-        await updateSubscriptionEvent(adminClient, event.id, {
-          status: 'failed',
-          errorMessage: message,
-        });
-      } catch (updateError) {
-        console.error('Erro ao atualizar falha de assinatura no webhook:', updateError);
+    } catch {
+      const message = 'Erro ao processar assinatura.';
+      if (claimed) {
+        try {
+          await updateSubscriptionEvent(adminClient, event.id, {
+            status: 'failed',
+            errorMessage: message,
+          });
+        } catch {
+          console.error('Erro ao registrar falha de assinatura no webhook.');
+        }
       }
 
       return NextResponse.json({ error: message }, { status: 500 });
@@ -111,6 +114,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ received: true, status: 'ignored' });
     }
 
+    let claimed = false;
     try {
       const claim = await claimDonationEvent(adminClient, insertPayload);
       if (claim === 'duplicate') {
@@ -120,6 +124,7 @@ export async function POST(request: NextRequest) {
         return inProgressResponse();
       }
 
+      claimed = true;
       const result = await processDonationWebhookEvent(adminClient, event);
       await updateDonationEvent(adminClient, event.id, {
         status: result.status,
@@ -131,15 +136,17 @@ export async function POST(request: NextRequest) {
         status: result.status,
         reason: result.reason ?? null,
       });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Erro ao processar doação.';
-      try {
-        await updateDonationEvent(adminClient, event.id, {
-          status: 'failed',
-          errorMessage: message,
-        });
-      } catch (updateError) {
-        console.error('Erro ao atualizar falha de doação no webhook:', updateError);
+    } catch {
+      const message = 'Erro ao processar doação.';
+      if (claimed) {
+        try {
+          await updateDonationEvent(adminClient, event.id, {
+            status: 'failed',
+            errorMessage: message,
+          });
+        } catch {
+          console.error('Erro ao registrar falha de doação no webhook.');
+        }
       }
 
       return NextResponse.json({ error: message }, { status: 500 });

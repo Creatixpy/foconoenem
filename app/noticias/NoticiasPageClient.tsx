@@ -99,11 +99,11 @@ function ArticleCardSmall({ noticia }: { noticia: NoticiaAPI }) {
         </div>
         <div className="p-4 space-y-2">
           {noticia.tags.length > 0 && (
-            <span className="inline-block text-[10px] font-semibold uppercase tracking-wider text-[var(--brand-hover)] bg-[var(--brand)]/10 px-2 py-0.5 rounded-full">
+            <span className="inline-block text-[10px] font-semibold uppercase tracking-wider text-(--brand-text) bg-[var(--brand)]/10 px-2 py-0.5 rounded-full">
               {noticia.tags[0]}
             </span>
           )}
-          <h3 className="text-sm font-semibold text-[var(--text)] line-clamp-2 group-hover:text-[var(--brand)] transition-colors leading-snug">
+          <h3 className="text-sm font-semibold text-[var(--text)] line-clamp-2 group-hover:text-(--brand-text-hover) transition-colors leading-snug">
             {noticia.titulo}
           </h3>
           <p className="text-xs text-[var(--text-3)] line-clamp-2">{stripHtml(noticia.resumo)}</p>
@@ -129,11 +129,11 @@ function ArticleCardMedium({ noticia }: { noticia: NoticiaAPI }) {
         </div>
         <div className="p-5 space-y-2">
           {noticia.tags.length > 0 && (
-            <span className="inline-block text-[10px] font-semibold uppercase tracking-wider text-[var(--brand-hover)] bg-[var(--brand)]/10 px-2 py-0.5 rounded-full">
+            <span className="inline-block text-[10px] font-semibold uppercase tracking-wider text-(--brand-text) bg-[var(--brand)]/10 px-2 py-0.5 rounded-full">
               {noticia.tags[0]}
             </span>
           )}
-          <h3 className="text-base font-bold text-[var(--text)] line-clamp-2 group-hover:text-[var(--brand)] transition-colors">
+          <h3 className="text-base font-bold text-[var(--text)] line-clamp-2 group-hover:text-(--brand-text-hover) transition-colors">
             {noticia.titulo}
           </h3>
           <p className="text-sm text-[var(--text-3)] line-clamp-2">{stripHtml(noticia.resumo)}</p>
@@ -172,7 +172,7 @@ function NoticiasContent({
         {/* page header */}
         <div className="mb-8 space-y-2">
           <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] text-xs text-[var(--text-3)]">
-            <span className="text-[var(--brand)]">✦</span>
+            <span className="text-(--brand-text)">✦</span>
             Notícias
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold text-[var(--text)]">
@@ -194,7 +194,7 @@ function NoticiasContent({
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-lg font-bold text-[var(--text)] flex items-center gap-2">
                 {showingAI && (
-                  <span className="inline-flex items-center gap-1 text-xs font-medium text-[var(--brand-hover)] bg-[var(--brand)]/10 px-2 py-0.5 rounded-full">
+                  <span className="inline-flex items-center gap-1 text-xs font-medium text-(--brand-text) bg-[var(--brand)]/10 px-2 py-0.5 rounded-full">
                     <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                       <path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z" />
                     </svg>
@@ -205,7 +205,7 @@ function NoticiasContent({
               </h2>
               <button
                 onClick={handleClearResults}
-                className="text-xs text-[var(--text-3)] hover:text-[var(--brand)] transition-colors cursor-pointer"
+                className="text-xs text-[var(--text-3)] hover:text-(--brand-text-hover) transition-colors cursor-pointer"
               >
                 Limpar busca
               </button>
@@ -222,10 +222,10 @@ function NoticiasContent({
             {showingAI && !searchLoading && !searchError && aiContent && (
               <div className="rounded-xl border border-[var(--brand)]/20 bg-[var(--surface)] p-5 sm:p-6">
                 <div className="flex items-center gap-2 mb-3">
-                  <svg className="w-4 h-4 text-[var(--brand)]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <svg className="w-4 h-4 text-(--brand-text)" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z" />
                   </svg>
-                  <span className="text-xs font-medium text-[var(--brand-hover)]">Resumo da IA</span>
+                  <span className="text-xs font-medium text-(--brand-text)">Resumo da IA</span>
                 </div>
                 <div className="text-sm text-[var(--text-2)] leading-relaxed whitespace-pre-line">
                   {aiContent}
@@ -246,7 +246,7 @@ function NoticiasContent({
                   Peça um{' '}
                   <button
                     onClick={() => submit(searchState.query, true)}
-                    className="text-[var(--brand-hover)] hover:underline cursor-pointer"
+                    className="text-(--brand-text) hover:underline cursor-pointer"
                   >
                     resumo com IA
                   </button>{' '}
@@ -346,7 +346,7 @@ function NoticiasContent({
                   <FlowStatus error>{error}</FlowStatus>
                   <button
                     onClick={refetch}
-                    className="mt-3 text-sm text-[var(--brand-hover)] hover:underline cursor-pointer"
+                    className="mt-3 text-sm text-(--brand-text) hover:underline cursor-pointer"
                   >
                     Tentar novamente
                   </button>

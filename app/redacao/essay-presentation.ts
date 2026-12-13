@@ -26,37 +26,39 @@ export function hasMeaningfulEssayDraft(draft: Pick<EssayDraft, 'essay' | 'manua
 }
 
 export function essaySubmitReason({
-  correcting, themeLoading, secondsToRetry, isOpen, hasTheme, themeValidation, words, characters,
+  correcting, themeLoading, secondsToRetry, isOpen, recovering, inputValidation, hasTheme, themeValidation, words, characters,
 }: {
-  correcting: boolean; themeLoading: boolean; secondsToRetry: number; isOpen: boolean;
+  correcting: boolean; themeLoading: boolean; secondsToRetry: number; isOpen: boolean; recovering?: boolean; inputValidation?: string;
   hasTheme: boolean; themeValidation: string; words: number; characters: number;
 }): string {
   if (correcting) return 'Correção em andamento. Aguarde nesta página.';
   if (themeLoading) return 'Aguarde a geração do tema para enviar.';
   if (secondsToRetry > 0) return `Aguarde ${secondsToRetry}s para tentar novamente.`;
-  if (!isOpen) return 'Correções disponíveis das 7h às 23h30, no horário de Brasília.';
+  if (!isOpen && !recovering) return 'Correções disponíveis das 7h às 23h30, no horário de Brasília.';
   if (!hasTheme) return themeValidation || 'Escolha um tema com IA ou escreva seu tema para enviar.';
   if (characters > MAX_ESSAY_CHARACTERS) return 'Revise a redação: o limite é de 5.000 caracteres.';
   if (words > MAX_WORDS) return `Revise a redação: retire ${words - MAX_WORDS} ${words - MAX_WORDS === 1 ? 'palavra' : 'palavras'} para enviar.`;
   if (words < MIN_WORDS) return `Faltam ${MIN_WORDS - words} ${MIN_WORDS - words === 1 ? 'palavra' : 'palavras'} para enviar.`;
-  return '';
+  if (inputValidation) return inputValidation;
+  return recovering && !isOpen ? 'Você pode recuperar uma correção já realizada com este texto e tema.' : '';
 }
 
 export function essaySubmitLabel({
-  correcting, themeLoading, secondsToRetry, isOpen, hasTheme, themeMode, manualTheme, words, characters,
+  correcting, themeLoading, secondsToRetry, isOpen, recovering, inputValidation, hasTheme, themeMode, manualTheme, words, characters,
 }: {
-  correcting: boolean; themeLoading: boolean; secondsToRetry: number; isOpen: boolean;
+  correcting: boolean; themeLoading: boolean; secondsToRetry: number; isOpen: boolean; recovering?: boolean; inputValidation?: string;
   hasTheme: boolean; themeMode: EssayDraft['themeMode']; manualTheme: string; words: number; characters: number;
 }): string {
   if (correcting) return 'Corrigindo…';
   if (themeLoading) return 'Preparando tema…';
   if (secondsToRetry > 0) return `Aguarde ${secondsToRetry}s`;
-  if (!isOpen) return 'Correção abre às 7h';
+  if (!isOpen && !recovering) return 'Correção abre às 7h';
   if (!hasTheme) return themeMode === 'manual' && manualTheme.trim() ? 'Revise o tema' : 'Escolha um tema';
   if (characters > MAX_ESSAY_CHARACTERS) return 'Reduza o texto';
   if (words > MAX_WORDS) return `Reduza ${words - MAX_WORDS} ${words - MAX_WORDS === 1 ? 'palavra' : 'palavras'}`;
   if (words < MIN_WORDS) return `${MIN_WORDS - words === 1 ? 'Falta' : 'Faltam'} ${MIN_WORDS - words} ${MIN_WORDS - words === 1 ? 'palavra' : 'palavras'}`;
-  return 'Corrigir com IA';
+  if (inputValidation) return 'Revise o texto';
+  return recovering && !isOpen ? 'Recuperar correção' : 'Corrigir com IA';
 }
 
 export function essayWordCountMessage(words: number): string {

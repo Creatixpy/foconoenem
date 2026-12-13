@@ -51,16 +51,15 @@ function EssayWorkflow({ userId, initialHours }: { userId: string; initialHours:
   const [discardRequested, setDiscardRequested] = useState(false);
   const [photoVersion, setPhotoVersion] = useState(0);
   const [editing, setEditing] = useState(false);
-  const workflow = useEssayWorkflow(userId);
+  const workflow = useEssayWorkflow(userId, operatingHours.isOpen);
   const { themeMode, setThemeMode, theme, themeLoading, themeError, manualTheme, setManualTheme,
     essay, setEssay, correcting, correctionError, wordCount, charCount, hasSelectedTheme,
-    canSubmit, generateTheme, submitEssay, ready, draftStatus, savedAt, discardDraft,
+    canSubmit, recovering, generateTheme, submitEssay, ready, draftStatus, savedAt, discardDraft,
     themeValidation, inputValidation, secondsToRetry, themeSecondsToRetry } = workflow;
   const meaningful = hasMeaningfulEssayDraft(workflow);
-  const reason = essaySubmitReason({ correcting, themeLoading, secondsToRetry, isOpen: operatingHours.isOpen,
+  const reason = essaySubmitReason({ correcting, themeLoading, secondsToRetry, recovering, inputValidation, isOpen: operatingHours.isOpen,
     hasTheme: hasSelectedTheme, themeValidation, words: wordCount, characters: charCount });
-  const submitUnavailable = !canSubmit || !operatingHours.isOpen;
-  const submitLabel = essaySubmitLabel({ correcting, themeLoading, secondsToRetry, isOpen: operatingHours.isOpen,
+  const submitLabel = essaySubmitLabel({ correcting, themeLoading, secondsToRetry, recovering, inputValidation, isOpen: operatingHours.isOpen,
     hasTheme: hasSelectedTheme, themeMode, manualTheme, words: wordCount, characters: charCount });
   const wordsState = wordCountState(wordCount);
   const countColor = wordsState === 'violated' ? 'var(--danger)' : wordsState === 'near-limit' ? 'var(--warning)' : wordsState === 'met' ? 'var(--success)' : 'var(--text-3)';
@@ -102,7 +101,7 @@ function EssayWorkflow({ userId, initialHours }: { userId: string; initialHours:
       <OperatingHoursPill info={operatingHours} />
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold tracking-tight text-[var(--text)] sm:text-3xl">Escreva sua redação</h1>
-        <Link href="/conta?aba=redacoes" className="inline-flex min-h-12 items-center rounded-lg px-3 text-sm font-medium text-[var(--brand-hover)] underline underline-offset-4">Minhas redações</Link>
+        <Link href="/conta?aba=redacoes" className="inline-flex min-h-12 items-center rounded-lg px-3 text-sm font-medium text-(--brand-text) underline underline-offset-4">Minhas redações</Link>
       </div>
       <p className="mt-2 max-w-2xl text-sm text-[var(--text-2)]">Escolha um tema, escreva ou transcreva sua redação e receba uma correção por competência.</p>
     </header>
@@ -163,13 +162,13 @@ function EssayWorkflow({ userId, initialHours }: { userId: string; initialHours:
           <p className="text-sm leading-relaxed text-[var(--text-2)]">Nota de 0 a 200 em cada uma das 5 competências, com total de 0 a 1000. O tempo de análise pode variar.</p>
           {correctionError && <FlowStatus error>{correctionError}{secondsToRetry > 0 && ` Aguarde ${secondsToRetry}s.`}</FlowStatus>}
           {correcting && <FlowStatus>Analisando sua redação e salvando a correção… Aguarde nesta página para ver o resultado.</FlowStatus>}
-          {!operatingHours.isOpen && <p className="text-sm text-[var(--warning)]">As correções ficam disponíveis das 7h às 23h30, no horário de Brasília. Seu rascunho pode ser editado e salvo agora.</p>}
+          {!operatingHours.isOpen && <p className="text-sm text-[var(--warning)]">Novas correções ficam disponíveis das 7h às 23h30, no horário de Brasília. Seu rascunho pode ser editado e salvo agora.</p>}
           <div ref={actionsRef} className={`${styles.actions} ${editing ? styles.actionsInFlow : ''}`}>
             <div className={styles.actionInner}>
               <p id="essay-submit-reason" className="mb-2 text-sm text-[var(--text-2)]">{reason || 'Pronto para enviar sua redação.'}</p>
-              <button type="button" aria-disabled={submitUnavailable} aria-describedby="essay-submit-reason"
-                onClick={() => { if (!submitUnavailable) void submitEssay(); }}
-                className={`flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-semibold transition-colors ${submitUnavailable
+              <button type="button" aria-disabled={!canSubmit} aria-describedby="essay-submit-reason"
+                onClick={() => { if (canSubmit) void submitEssay(); }}
+                className={`flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-semibold transition-colors ${!canSubmit
                   ? 'cursor-not-allowed border-[var(--border)] bg-[var(--surface-2)] text-[var(--text-2)]'
                   : 'border-transparent bg-[var(--brand)] text-white hover:bg-[var(--brand-hover)]'}`}>
                 {correcting ? <SpinnerIcon /> : <SendIcon />}

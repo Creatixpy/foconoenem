@@ -78,8 +78,7 @@ function classifyProviderError(
     return new OcrProviderError(model, 'configuration', status, error);
   }
   if (
-    (status !== undefined && (RETRYABLE_STATUSES.has(status) || status >= 500))
-    || isConnectionError(error)
+    status === undefined ? isConnectionError(error) : RETRYABLE_STATUSES.has(status) || status >= 500
   ) {
     return new OcrProviderError(model, 'retryable', status, error);
   }
@@ -124,6 +123,9 @@ async function extractWithModel(
     if (requestSignal?.aborted) {
       throw new OcrProviderError(model, 'cancelled', undefined, requestSignal.reason);
     }
+    if (controller.signal.aborted) throw new DOMException('Model timeout', 'TimeoutError');
+    // Never offer a token-limited transcription as the student's full essay.
+    if (response.candidates?.[0]?.finishReason === 'MAX_TOKENS') return '';
     return response.text ?? '';
   } catch (error) {
     const providerError = classifyProviderError(model, error, requestSignal);

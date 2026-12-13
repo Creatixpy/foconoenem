@@ -106,7 +106,7 @@ export default async function NoticiaPage({ params }: NoticiaPageProps) {
       <div className="mx-auto max-w-3xl px-4 py-4 sm:px-6">
         <Link
           href="/noticias"
-          className="inline-flex items-center gap-1.5 text-xs text-[var(--text-3)] transition-colors hover:text-[var(--brand)]"
+          className="inline-flex items-center gap-1.5 text-xs text-[var(--text-3)] transition-colors hover:text-(--brand-text-hover)"
         >
           <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
             <path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" />
@@ -121,7 +121,7 @@ export default async function NoticiaPage({ params }: NoticiaPageProps) {
             {noticia.tags.map((tag) => (
               <span
                 key={tag}
-                className="rounded-full bg-[var(--brand)]/10 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--brand-hover)]"
+                className="rounded-full bg-[var(--brand)]/10 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-(--brand-text)"
               >
                 {tag}
               </span>
@@ -166,7 +166,7 @@ export default async function NoticiaPage({ params }: NoticiaPageProps) {
         <section className="mx-auto mt-16 max-w-6xl px-4 sm:px-6">
           <div className="mb-5 flex items-center justify-between gap-4">
             <h2 className="text-lg font-bold text-[var(--text)]">Leituras relacionadas</h2>
-            <Link href="/noticias" className="text-sm text-[var(--brand)] transition-colors hover:text-[var(--brand-hover)]">
+            <Link href="/noticias" className="text-sm text-(--brand-text) transition-colors hover:text-(--brand-text-hover)">
               Ver todas
             </Link>
           </div>
@@ -191,7 +191,7 @@ export default async function NoticiaPage({ params }: NoticiaPageProps) {
                   ) : null}
                 </div>
                 <div className="space-y-2 p-4">
-                  <h3 className="line-clamp-2 text-sm font-semibold text-[var(--text)] transition-colors group-hover:text-[var(--brand)]">
+                  <h3 className="line-clamp-2 text-sm font-semibold text-[var(--text)] transition-colors group-hover:text-(--brand-text-hover)">
                     {item.titulo}
                   </h3>
                   <p className="line-clamp-2 text-xs text-[var(--text-3)]">{stripHtml(item.resumo)}</p>

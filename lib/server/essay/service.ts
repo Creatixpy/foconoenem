@@ -74,7 +74,7 @@ export async function correctEssay(
     await failEssaySubmission(client, {
       ...identity,
       errorMessage: error instanceof Error ? error.message : 'unknown_error',
-    }).catch((failure) => console.error('Falha ao liberar claim de redação:', failure));
+    }).catch(() => console.error('Falha ao liberar a solicitação de correção.'));
     throw error instanceof EssayServiceError || error instanceof StudyAccessError
       ? error
       : new EssayServiceError(

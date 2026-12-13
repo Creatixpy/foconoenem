@@ -15,16 +15,8 @@ export const paginationSchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(20),
 });
 
-/**
- * Sentinel Security: Blind Error Handling.
- * Logs detailed technical errors internally but returns sanitized
- * responses to the client to prevent information leakage.
- */
+/** Never send provider errors, student content or payment payloads to logs. */
 export function handleApiError(error: unknown) {
-  // 1. Log the full error for internal debugging (Cloud logs)
-  console.error('[Sentinel Deep Audit] API Error:', error);
-
-  // 2. Handle Zod Validation Errors (Client fault)
   if (error instanceof z.ZodError) {
     return NextResponse.json(
       {
@@ -38,7 +30,6 @@ export function handleApiError(error: unknown) {
     );
   }
 
-  // 3. Handle known application errors (optional - extend as needed)
   if (error instanceof Error && error.message === 'Unauthorized') {
     return NextResponse.json(
       { error: 'Unauthorized Access' },
@@ -46,13 +37,13 @@ export function handleApiError(error: unknown) {
     );
   }
 
-  // 4. Fallback: Blind "Internal Server Error" (Server fault)
-  // Never expose stack traces or DB error messages to the client.
+  const requestId = crypto.randomUUID();
+  console.error('Falha interna da API.', { requestId });
   return NextResponse.json(
     {
       error: 'Internal Server Error',
-      code: 'INTERNAL_ERROR', // reliable reference without details
-      requestId: crypto.randomUUID() // Trace ID
+      code: 'INTERNAL_ERROR',
+      requestId,
     },
     { status: 500 }
   );

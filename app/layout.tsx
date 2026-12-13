@@ -1,6 +1,5 @@
 import { Metadata, Viewport } from "next";
 import { Inter, Plus_Jakarta_Sans } from "next/font/google";
-import Script from "next/script";
 import "./styles/index.css";
 import Header from "./components/layout/Header";
 import Footer from "./components/layout/Footer";
@@ -86,9 +85,6 @@ export default function RootLayout({
 
   return (
     <html lang="pt-BR" className={`${inter.variable} ${plusJakartaSans.variable}`}>
-      <head>
-        <Script src="/cookie-consent-init.js" strategy="beforeInteractive" />
-      </head>
       <body className="flex flex-col min-h-dvh">
         <RebrandingBanner />
         <Header />

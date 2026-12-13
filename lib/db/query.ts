@@ -11,13 +11,15 @@ export type QueryTimeoutLevel = keyof typeof DB_TIMEOUTS;
 
 export async function withTimeout<T>(
   executor: (signal: AbortSignal) => PromiseLike<T>,
-  level: QueryTimeoutLevel = 'default'
+  level: QueryTimeoutLevel = 'default',
+  parent?: AbortSignal,
 ): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), DB_TIMEOUTS[level]);
 
   try {
-    return await executor(controller.signal);
+    parent?.throwIfAborted();
+    return await executor(parent ? AbortSignal.any([parent, controller.signal]) : controller.signal);
   } finally {
     clearTimeout(timer);
   }
@@ -32,9 +34,10 @@ type QueryError = {
 /** Runs one typed PostgREST operation with a shared deadline and error contract. */
 export async function runQuery<T>(
   executor: (signal: AbortSignal) => PromiseLike<{ data: T; error: QueryError | null }>,
-  level: QueryTimeoutLevel = 'default'
+  level: QueryTimeoutLevel = 'default',
+  parent?: AbortSignal,
 ): Promise<T> {
-  const { data, error } = await withTimeout(executor, level);
+  const { data, error } = await withTimeout(executor, level, parent);
   if (error) throw DatabaseError.fromPostgrestError(error);
   return data;
 }

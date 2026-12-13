@@ -1,9 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { essayCorrectionResponseSchema, generatedThemeResponseSchema } from '@/lib/contracts/essay';
-import { EMPTY_ESSAY_DRAFT, essayDraftSchema, type EssayDraft } from '@/lib/contracts/student-drafts';
+import { EMPTY_ESSAY_DRAFT, essayDraftSchema, essaySubmissionInput, type EssayDraft } from '@/lib/contracts/student-drafts';
 import { countWords, essayValidation, manualThemeValidation } from '@/lib/contracts/essay-input';
 import { useUserDraft } from '@/lib/client/use-user-draft';
 import { ApiError, apiError, failureMessage } from '@/lib/client/api-errors';
@@ -11,7 +11,7 @@ import { useRetryDelay } from '@/lib/client/use-retry-delay';
 
 export { MIN_WORDS, MAX_WORDS, MAX_ESSAY_CHARACTERS } from '@/lib/contracts/essay-input';
 
-export function useEssayWorkflow(userId: string) {
+export function useEssayWorkflow(userId: string, isOpen: boolean) {
   const router = useRouter();
   const { draft, updateDraft, clearDraft, ready, status, savedAt } = useUserDraft('essay', userId, essayDraftSchema, EMPTY_ESSAY_DRAFT);
   const generationRef = useRef<AbortController | null>(null);
@@ -56,10 +56,12 @@ export function useEssayWorkflow(userId: string) {
   const themeValidation = draft.themeMode === 'manual' ? manualThemeValidation(draft.manualTheme) : '';
   const hasSelectedTheme = draft.themeMode === 'manual' ? !themeValidation : !!draft.theme;
   const inputValidation = essayValidation(draft.essay);
-  const canSubmit = ready && hasSelectedTheme && !inputValidation && !correcting && !themeLoading && secondsToRetry === 0;
+  const input = useMemo(() => essaySubmissionInput(draft), [draft]);
+  const recovering = !!input.previous;
+  const canSubmit = ready && (isOpen || recovering) && hasSelectedTheme && !inputValidation && !correcting && !themeLoading && secondsToRetry === 0;
 
   const generateTheme = useCallback(async () => {
-    if (!ready || generationRef.current || correctionRef.current || themeSecondsToRetry) return false;
+    if (!ready || !isOpen || generationRef.current || correctionRef.current || themeSecondsToRetry) return false;
     const controller = new AbortController();
     generationRef.current = controller;
     setThemeLoading(true);
@@ -84,15 +86,11 @@ export function useEssayWorkflow(userId: string) {
         setThemeLoading(false);
       }
     }
-  }, [ready, themeSecondsToRetry, updateDraft]);
+  }, [ready, isOpen, themeSecondsToRetry, updateDraft]);
 
   const submitEssay = useCallback(async () => {
     if (!canSubmit || correctionRef.current) return;
-    const themePayload = draft.themeMode === 'manual'
-      ? { mode: 'manual' as const, tema: draft.manualTheme.trim() }
-      : { mode: 'generated' as const, id: draft.theme?.themeId ?? '' };
-    const inputKey = JSON.stringify({ essay: draft.essay, theme: themePayload });
-    const submission = draft.submission?.inputKey === inputKey ? draft.submission : { id: crypto.randomUUID(), inputKey };
+    const submission = input.previous ?? { id: crypto.randomUUID(), inputKey: input.inputKey };
     updateDraft((current) => ({ ...current, submission }));
     const controller = new AbortController();
     correctionRef.current = controller;
@@ -101,7 +99,7 @@ export function useEssayWorkflow(userId: string) {
     try {
       const response = await fetch('/api/corrigir', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
-        body: JSON.stringify({ submissionId: submission.id, redacao: draft.essay, theme: themePayload }),
+        body: JSON.stringify({ submissionId: submission.id, redacao: draft.essay, theme: input.theme }),
       });
       const payload: unknown = await response.json().catch(() => null);
       if (!response.ok) throw apiError(response, payload, 'Não foi possível concluir a correção. Sua redação foi mantida. Tente novamente em instantes.');
@@ -119,13 +117,13 @@ export function useEssayWorkflow(userId: string) {
     } finally {
       if (correctionRef.current === controller) correctionRef.current = null;
     }
-  }, [canSubmit, draft, updateDraft, clearDraft, router]);
+  }, [canSubmit, input, draft.essay, updateDraft, clearDraft, router]);
 
   return {
     ...draft, ready, draftStatus: status, savedAt, discardDraft,
     setThemeMode, themeLoading, themeError, setManualTheme, setEssay,
     correcting, correctionError, wordCount, charCount: draft.essay.length,
-    selectedThemeTitle, hasSelectedTheme, canSubmit, themeValidation, inputValidation,
+    selectedThemeTitle, hasSelectedTheme, canSubmit, recovering, themeValidation, inputValidation,
     secondsToRetry, themeSecondsToRetry, generateTheme, submitEssay,
   };
 }

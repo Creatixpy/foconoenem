@@ -8,6 +8,8 @@
   /* Brand */
   --brand: #7C3AED;
   --brand-hover: #8B5CF6;
+  --brand-text: #B79AFF;
+  --brand-text-hover: #D1C0FF;
   --brand-active: #6D28D9;
   --brand-soft: rgba(124, 58, 237, 0.14);
   --brand-strong: #5B21B6;

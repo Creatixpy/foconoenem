@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion } from 'motion/react';
 import AuthProviders from '@/app/auth-providers';
+import { createLatestRequest } from '@/lib/client/latest-request';
 import { useAuth } from '@/lib/auth/context';
 
 // ---------------------------------------------------------------------------
@@ -17,6 +18,7 @@ interface ImportResult {
 
 interface ModerateResult {
   reviewed: number;
+  pending?: number;
   approved: number;
   rejected: number;
   highlightsRefreshed?: boolean;
@@ -41,8 +43,13 @@ interface NoticiaRow {
 // Main
 // ---------------------------------------------------------------------------
 function AdminNoticiasPageContent() {
+  const auth = useAuth();
+  return <NewsAdministration key={auth.user?.id} auth={auth} />;
+}
+
+function NewsAdministration({ auth }: { auth: ReturnType<typeof useAuth> }) {
   const router = useRouter();
-  const { user, loading: authLoading, initialized } = useAuth();
+  const { user, loading: authLoading, initialized } = auth;
   const [authorized, setAuthorized] = useState(false);
   const [authChecking, setAuthChecking] = useState(true);
 
@@ -66,49 +73,62 @@ function AdminNoticiasPageContent() {
   }, [initialized, authLoading, user, router]);
 
   // Check admin authorization
+  const userId = user?.id;
   useEffect(() => {
-    if (!user) return;
+    if (!userId) return;
+    const controller = new AbortController();
     (async () => {
       try {
-        const res = await fetch('/api/noticias/admin/status');
+        const res = await fetch('/api/noticias/admin/status', { cache: 'no-store', signal: controller.signal });
         if (res.ok) {
           const data = await res.json();
-          setAuthorized(data.authorized === true);
+          if (!controller.signal.aborted) setAuthorized(data.authorized === true);
         }
       } catch { /* ignore */ }
-      setAuthChecking(false);
+      if (!controller.signal.aborted) setAuthChecking(false);
     })();
-  }, [user]);
+    return () => controller.abort();
+  }, [userId]);
 
-  // Fetch news list
-  const fetchNoticias = useCallback(async () => {
-    setNoticiasLoading(true);
-    try {
-      const res = await fetch('/api/noticias?limit=50&offset=0');
-      if (res.ok) {
-        const data = await res.json();
-        setNoticias(data.noticias ?? []);
-      }
-    } catch { /* ignore */ }
-    setNoticiasLoading(false);
-  }, []);
+  const [requests] = useState(createLatestRequest);
+  const fetchNoticias = useCallback(() => {
+    const request = requests.begin();
+    return fetch('/api/noticias?limit=50&offset=0', { signal: request.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        if (request.isCurrent()) setNoticias(data.noticias ?? []);
+      })
+      .catch(() => {
+        if (request.isCurrent()) setActionError('Não foi possível atualizar a lista de notícias.');
+      })
+      .finally(() => {
+        if (!request.isCurrent()) return;
+        setNoticiasLoading(false);
+        request.finish();
+      });
+  }, [requests]);
 
-  // Fetch status
-  const fetchStatus = useCallback(async () => {
-    try {
-      const res = await fetch('/api/noticias/destaques/status');
-      if (res.ok) {
-        setStatusData(await res.json());
-      }
-    } catch { /* ignore */ }
-  }, []);
+  const [statusRequests] = useState(createLatestRequest);
+  const fetchStatus = useCallback(() => {
+    const request = statusRequests.begin();
+    return fetch('/api/noticias/destaques/status', { signal: request.signal, cache: 'no-store' })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const status = await response.json();
+        if (request.isCurrent()) setStatusData(status);
+      })
+      .catch(() => { /* The news list is still usable without the highlight timestamp. */ })
+      .finally(request.finish);
+  }, [statusRequests]);
 
   useEffect(() => {
     if (authorized) {
-      fetchNoticias();
-      fetchStatus();
+      void fetchNoticias();
+      void fetchStatus();
     }
-  }, [authorized, fetchNoticias, fetchStatus]);
+    return () => { requests.cancel(); statusRequests.cancel(); };
+  }, [authorized, fetchNoticias, fetchStatus, requests, statusRequests]);
 
   // Import handler
   const handleImport = async () => {
@@ -122,7 +142,8 @@ function AdminNoticiasPageContent() {
         throw new Error(data.error || `Erro ${res.status}`);
       }
       setImportResult(await res.json());
-      fetchNoticias();
+      setNoticiasLoading(true);
+      void fetchNoticias();
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Erro ao importar');
     }
@@ -141,10 +162,12 @@ function AdminNoticiasPageContent() {
         throw new Error(data.error || `Erro ${res.status}`);
       }
       setModerateResult(await res.json());
-      fetchNoticias();
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Erro ao moderar');
     }
+    setNoticiasLoading(true);
+    void fetchNoticias();
+    void fetchStatus();
     setModerating(false);
   };
 
@@ -207,7 +230,7 @@ function AdminNoticiasPageContent() {
           </div>
           <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
             <p className="text-xs text-[var(--text-3)] mb-1">Destaques</p>
-            <p className="text-2xl font-bold text-[var(--brand)]">
+            <p className="text-2xl font-bold text-(--brand-text)">
               {noticias.filter((n) => n.destaque).length}
             </p>
           </div>
@@ -282,8 +305,9 @@ function AdminNoticiasPageContent() {
           </div>
         )}
         {moderateResult && (
-          <div className="mb-6 rounded-xl border border-[var(--success)]/20 bg-[var(--success)]/5 p-4 text-sm text-[var(--success)]">
-            Moderação concluída: {moderateResult.reviewed} revisadas, {moderateResult.approved} aprovadas, {moderateResult.rejected} rejeitadas.
+          <div role="status" className="mb-6 rounded-xl border border-[var(--success)]/20 bg-[var(--success)]/5 p-4 text-sm text-[var(--success)]">
+            Moderação: {moderateResult.reviewed} revisadas, {moderateResult.approved} aprovadas, {moderateResult.rejected} rejeitadas.
+            {moderateResult.pending ? ` ${moderateResult.pending} ainda sem decisão. Tente novamente em instantes.` : ''}
             {moderateResult.highlightsRefreshed ? ' Destaques recalculados automaticamente.' : ''}
           </div>
         )}
@@ -294,7 +318,7 @@ function AdminNoticiasPageContent() {
             <h2 className="text-sm font-bold text-[var(--text)]">Artigos ({noticias.length})</h2>
             <button
               onClick={fetchNoticias}
-              className="text-xs text-[var(--text-3)] hover:text-[var(--brand)] transition-colors cursor-pointer"
+              className="text-xs text-[var(--text-3)] hover:text-(--brand-text-hover) transition-colors cursor-pointer"
             >
               Atualizar lista
             </button>
@@ -329,7 +353,7 @@ function AdminNoticiasPageContent() {
                           href={`/noticias/${n.slug}`}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="text-[var(--text)] hover:text-[var(--brand)] transition-colors line-clamp-1 max-w-xs block"
+                          className="text-[var(--text)] hover:text-(--brand-text-hover) transition-colors line-clamp-1 max-w-xs block"
                         >
                           {n.titulo}
                         </a>

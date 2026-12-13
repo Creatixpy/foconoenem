@@ -233,7 +233,7 @@ function ResetPasswordPageContent() {
             <button
               type="button"
               onClick={() => setShowPassword(!showPassword)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-3)] hover:text-[var(--text-2)] transition-colors"
+              className="absolute right-0.5 top-1/2 grid size-10 -translate-y-1/2 place-items-center rounded-lg text-[var(--text-3)] hover:text-[var(--text-2)] transition-colors"
               aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
             >
               {showPassword ? <EyeOffIcon /> : <EyeIcon />}
@@ -294,7 +294,7 @@ function ResetPasswordPageContent() {
             <button
               type="button"
               onClick={() => setShowConfirm(!showConfirm)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-3)] hover:text-[var(--text-2)] transition-colors"
+              className="absolute right-0.5 top-1/2 grid size-10 -translate-y-1/2 place-items-center rounded-lg text-[var(--text-3)] hover:text-[var(--text-2)] transition-colors"
               aria-label={showConfirm ? 'Ocultar senha' : 'Mostrar senha'}
             >
               {showConfirm ? <EyeOffIcon /> : <EyeIcon />}

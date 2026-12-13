@@ -34,7 +34,7 @@ export async function POST(request: NextRequest) {
   try {
     const [, aiRuntime] = await Promise.all([
       cleanupCachedThemesIfDue(),
-      getStudyAiRuntime(auth.userId),
+      getStudyAiRuntime(auth.userId, request.signal),
     ]);
     const generated = await createGeneratedTheme(adminClient, aiRuntime, auth.userId);
 
@@ -62,7 +62,7 @@ export async function POST(request: NextRequest) {
         { status: 403 }
       );
     }
-    console.error('Falha ao gerar tema:', error);
+    if (!request.signal.aborted) console.error('Falha ao gerar tema.');
     return NextResponse.json(
       {
         error: 'theme_unavailable',

@@ -52,13 +52,13 @@
 
   /* Links */
   a {
-    color: var(--brand);
+    color: var(--brand-text);
     text-decoration: none;
     transition: color var(--duration-fast) var(--ease-default);
   }
 
   a:hover {
-    color: var(--brand-hover);
+    color: var(--brand-text-hover);
   }
 
   /* Focus visible */
@@ -72,10 +72,6 @@
   ::selection {
     background-color: var(--brand);
     color: white;
-  }
-
-  html[data-fne-cookie-consent="saved"]:not([data-fne-cookie-panel="open"]) .fne-cookie-consent-panel {
-    display: none;
   }
 
   /* Remove default button styling */

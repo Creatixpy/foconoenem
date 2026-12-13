@@ -50,24 +50,22 @@ export async function buildGroqProviders(): Promise<GroqProvider[]> {
   return providers;
 }
 
-export function isRateLimitError(error: unknown): boolean {
-  if (!error) return false;
+export class TransientAiError extends Error {}
+export class InvalidAiOutput extends TransientAiError {}
 
-  if (typeof error === "object" && error && "status" in error && (error as { status?: number }).status === 429) {
-    return true;
+export function completionText(completion: {
+  choices?: Array<{ message?: { content?: string | null }; finish_reason?: string | null }>;
+}): string {
+  const choice = completion?.choices?.[0];
+  const content = choice?.message?.content;
+  if (typeof content !== 'string' || !content.trim() || (choice?.finish_reason && choice.finish_reason !== 'stop')) {
+    throw new InvalidAiOutput('Resposta vazia ou incompleta da IA.');
   }
-
-  const message =
-    error instanceof Error
-      ? error.message
-      : typeof error === "string"
-        ? error
-        : JSON.stringify(error);
-
-  return message.toLowerCase().includes("rate limit");
+  return content.trim();
 }
 
 export function isRetryableGroqError(error: unknown): boolean {
+  if (error instanceof TransientAiError || error instanceof Groq.APIConnectionError) return true;
   const status =
     error && typeof error === 'object' && 'status' in error
       ? Number((error as { status?: unknown }).status)
@@ -87,14 +85,6 @@ export function isRetryableGroqError(error: unknown): boolean {
     if (detail && typeof detail === 'object' && 'code' in detail && detail.code === 'json_validate_failed') {
       return true;
     }
-  }
-
-  if (error instanceof Error) {
-    return (
-      error.name === 'APIConnectionError' ||
-      error.name === 'APIConnectionTimeoutError' ||
-      error.name === 'AbortError'
-    );
   }
 
   return false;

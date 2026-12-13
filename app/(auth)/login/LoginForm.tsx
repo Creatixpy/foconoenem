@@ -232,7 +232,7 @@ export default function LoginForm() {
             <button
               type="button"
               onClick={() => setShowPassword(!showPassword)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-3)] hover:text-[var(--text-2)] transition-colors"
+              className="absolute right-0.5 top-1/2 grid size-10 -translate-y-1/2 place-items-center rounded-lg text-[var(--text-3)] hover:text-[var(--text-2)] transition-colors"
               aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
             >
               {showPassword ? <EyeOffIcon /> : <EyeIcon />}
@@ -244,7 +244,7 @@ export default function LoginForm() {
         <div className="flex justify-end">
           <Link
             href={AUTH_PATHS.FORGOT_PASSWORD}
-            className="text-xs font-medium text-[var(--brand)] hover:text-[var(--brand-hover)] transition-colors"
+            className="text-xs font-medium text-(--brand-text) hover:text-(--brand-text-hover) transition-colors"
           >
             Esqueceu sua senha?
           </Link>
@@ -272,7 +272,7 @@ export default function LoginForm() {
       {/* Footer */}
       <p className="mt-8 text-center text-sm text-[var(--text-3)]">
         Não tem conta?{' '}
-        <Link href={AUTH_PATHS.REGISTER} className="font-medium text-[var(--brand)] hover:text-[var(--brand-hover)] transition-colors">
+        <Link href={AUTH_PATHS.REGISTER} className="font-medium text-(--brand-text) hover:text-(--brand-text-hover) transition-colors">
           Criar conta grátis →
         </Link>
       </p>

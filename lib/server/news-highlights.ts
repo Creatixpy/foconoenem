@@ -2,16 +2,21 @@ import 'server-only';
 
 import { revalidateTag } from 'next/cache';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { buildGroqProviders, GROQ_MAX_ATTEMPTS, isRateLimitError } from '@/lib/ai/groq';
+import { z } from 'zod';
+import { completionText, InvalidAiOutput } from '@/lib/ai/groq';
+import { withGroqRetry } from '@/lib/ai/retry';
+import { parseStructuredJson } from '@/lib/server/ai/structured';
 import { logAdminAction } from '@/lib/server/admin-auth';
+import { withTimeout } from '@/lib/db/query';
 import { createAdminClient } from '@/lib/db/server';
 import type { Database } from '@/types/supabase';
 
-const GROQ_TIMEOUT_MS = 30_000;
 const HIGHLIGHTS_LIMIT = 5;
 const HIGHLIGHTS_REFRESH_HOURS = 24;
 const MAX_NEWS_FOR_HIGHLIGHTS = 100;
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const highlightsSchema = z.strictObject({
+  destaques: z.array(z.uuid()).min(1).max(HIGHLIGHTS_LIMIT),
+});
 const LAST_HIGHLIGHTS_UPDATE_KEY = 'ultima_atualizacao_destaques';
 
 type NoticiaResumo = {
@@ -29,11 +34,12 @@ export type HighlightsStatus = {
 };
 
 async function getLastUpdate(client: SupabaseClient<Database>) {
-  const { data, error } = await client
+  const { data, error } = await withTimeout((signal) => client
     .from('configuracoes')
     .select('valor')
     .eq('chave', LAST_HIGHLIGHTS_UPDATE_KEY)
-    .maybeSingle();
+    .abortSignal(signal)
+    .maybeSingle());
 
   if (error && error.code !== 'PGRST116') {
     throw error;
@@ -48,11 +54,12 @@ async function getLastUpdate(client: SupabaseClient<Database>) {
 }
 
 async function getHighlightsCount(client: SupabaseClient<Database>) {
-  const { count, error } = await client
+  const { count, error } = await withTimeout((signal) => client
     .from('noticias')
     .select('id', { count: 'exact', head: true })
     .eq('status', 'aprovado')
-    .eq('destaque', true);
+    .eq('destaque', true)
+    .abortSignal(signal));
 
   if (error) {
     throw error;
@@ -61,9 +68,8 @@ async function getHighlightsCount(client: SupabaseClient<Database>) {
   return count ?? 0;
 }
 
-async function selectHighlightsWithGroq(noticias: NoticiaResumo[]) {
-  const providers = await buildGroqProviders();
-  const attemptsLog: string[] = [];
+async function selectHighlightsWithGroq(noticias: NoticiaResumo[], signal?: AbortSignal) {
+  const eligible = new Set(noticias.map(({ id }) => id));
   const prompt = `
 Analise as seguintes notícias e selecione no máximo ${HIGHLIGHTS_LIMIT} para destaque na página inicial de um site educacional focado no ENEM.
 Escolha notícias atuais e mais úteis para estudantes, considerando impacto educacional, relevância prática e interesse geral.
@@ -76,58 +82,27 @@ Responda APENAS em JSON:
   "destaques": ["id1", "id2", "id3"]
 }`;
 
-  for (let providerIndex = 0; providerIndex < providers.length; providerIndex++) {
-    const provider = providers[providerIndex];
-    let attempt = 0;
-
-    while (attempt < GROQ_MAX_ATTEMPTS) {
-      attempt++;
-      try {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), GROQ_TIMEOUT_MS);
-
-        const response = await provider.client.chat.completions.create(
-          {
-            messages: [{ role: 'user', content: prompt }],
-            model: provider.model,
-            temperature: 0.3,
-            max_completion_tokens: 1200,
-            top_p: 1,
-            stream: false,
-            response_format: { type: 'json_object' },
-          },
-          { signal: controller.signal }
-        );
-
-        clearTimeout(timeout);
-
-        const content = response.choices?.[0]?.message?.content ?? '';
-        const parsed = JSON.parse(content) as { destaques?: string[] };
-        const destaques = (parsed.destaques ?? [])
-          .filter((id): id is string => typeof id === 'string' && UUID_RE.test(id))
-          .slice(0, HIGHLIGHTS_LIMIT);
-
-        if (destaques.length === 0) {
-          throw new Error('A IA não retornou notícias válidas para destaque.');
-        }
-
-        return {
-          destaques,
-          provider: provider.name,
-        };
-      } catch (error) {
-        const detail = error instanceof Error ? error.message : String(error);
-        attemptsLog.push(`[${provider.name}] tentativa ${attempt}: ${detail}`);
-        console.error(`Erro ao selecionar destaques com ${provider.name}:`, error);
-
-        if (isRateLimitError(error) && providerIndex < providers.length - 1) {
-          break;
-        }
-      }
+  const { result, provider } = await withGroqRetry('news-highlights', async ({ client, model }) => {
+    const response = await client.chat.completions.create({
+      messages: [{ role: 'user', content: prompt }],
+      model,
+      temperature: 0.3,
+      max_completion_tokens: 1200,
+      top_p: 1,
+      stream: false,
+      response_format: { type: 'json_object' },
+    }, { signal });
+    const parsed = parseStructuredJson(highlightsSchema, completionText(response));
+    if (!parsed.success) throw new InvalidAiOutput('Formato de destaques inválido.');
+    const ids = parsed.data.destaques;
+    if (new Set(ids).size !== ids.length || !ids.every((id) => eligible.has(id))) {
+      throw new InvalidAiOutput('Seleção de destaques inválida.');
     }
-  }
-
-  throw new Error(attemptsLog.join(' | ') || 'Falha ao selecionar destaques.');
+    return ids;
+  }, { signal }).catch(() => {
+    throw new Error('Não foi possível selecionar destaques.');
+  });
+  return { destaques: result, provider };
 }
 
 export async function getHighlightsStatus(client?: SupabaseClient<Database> | null): Promise<HighlightsStatus> {
@@ -191,6 +166,7 @@ async function shouldRefreshHighlights(client: SupabaseClient<Database>, force: 
 
 export async function refreshHighlights(options: {
   force?: boolean;
+  signal?: AbortSignal;
   adminEmail?: string | null;
   client?: SupabaseClient<Database> | null;
 } = {}) {
@@ -215,13 +191,14 @@ export async function refreshHighlights(options: {
   const limitDate = new Date();
   limitDate.setDate(limitDate.getDate() - 30);
 
-  const { data: noticias, error } = await resolvedClient
+  const { data: noticias, error } = await withTimeout((signal) => resolvedClient
     .from('noticias')
     .select('id, titulo, resumo, data_publicacao, tags')
     .eq('status', 'aprovado')
     .gte('data_publicacao', limitDate.toISOString())
     .order('data_publicacao', { ascending: false })
-    .limit(MAX_NEWS_FOR_HIGHLIGHTS);
+    .limit(MAX_NEWS_FOR_HIGHLIGHTS)
+    .abortSignal(signal), 'default', options.signal);
 
   if (error) {
     throw new Error(`Erro ao buscar notícias para destaque: ${error.message}`);
@@ -241,9 +218,10 @@ export async function refreshHighlights(options: {
       resumo: noticia.resumo,
       data: noticia.data_publicacao,
       tags: noticia.tags,
-    }))
+    })), options.signal
   );
 
+  options.signal?.throwIfAborted();
   const { error: updateError } = await resolvedClient.rpc('replace_news_highlights', {
     p_ids: destaques,
   });
@@ -270,9 +248,9 @@ export async function refreshHighlights(options: {
   };
 }
 
-export async function refreshHighlightsIfDue() {
+export async function refreshHighlightsIfDue(signal?: AbortSignal) {
   try {
-    return await refreshHighlights();
+    return await refreshHighlights({ signal });
   } catch (error) {
     console.error('Erro ao atualizar destaques localmente:', error);
     return {

@@ -92,6 +92,8 @@ function AuthActions({
     };
   }, [open]);
 
+  const initials = displayName?.trim().split(/\s+/).slice(0, 2).map((word) => word[0]).join('').toUpperCase();
+
   const closeMenu = () => {
     setOpen(false);
     onAction?.();
@@ -150,10 +152,10 @@ function AuthActions({
         disabled={submitting}
         aria-expanded={open}
         aria-controls={menuId}
-        aria-label={`Menu da conta de ${displayName}`}
+        aria-label={`${initials} · Menu da conta de ${displayName}`}
         className="inline-flex h-12 w-12 items-center justify-center rounded-full border border-[var(--brand)]/40 bg-[var(--brand-soft)] text-sm font-semibold text-[var(--text)] transition-colors hover:border-[var(--brand-hover)] hover:bg-[var(--surface-2)] disabled:cursor-not-allowed disabled:opacity-60"
       >
-        <span aria-hidden="true">{displayName?.trim().split(/\s+/).slice(0, 2).map((word) => word[0]).join('').toUpperCase()}</span>
+        <span aria-hidden="true">{initials}</span>
       </button>
       {open && (
         <nav id={menuId} aria-label="Menu da conta" className="absolute right-0 top-full z-10 mt-2 w-64 max-w-[calc(100vw-2rem)] rounded-xl border border-[var(--border)] bg-[var(--surface)] p-2 shadow-xl">
@@ -272,7 +274,7 @@ export default function Header() {
                 aria-current={isActivePath(pathname, href) ? 'page' : undefined}
                 className={`inline-flex min-h-12 items-center rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
                   isActivePath(pathname, href)
-                    ? 'text-[var(--brand-hover)]'
+                    ? 'text-(--brand-text)'
                     : 'text-[var(--text-2)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]'
                 }`}
               >

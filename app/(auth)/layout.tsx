@@ -77,7 +77,7 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
           <ul className="mt-10 space-y-5">
             {FEATURES.map(({ icon, text }) => (
               <li key={text} className="flex items-center gap-3">
-                <span className="flex items-center justify-center w-9 h-9 rounded-lg text-[var(--brand)] shrink-0" style={{ background: 'var(--auth-panel-feature-bg)' }}>
+                <span className="flex items-center justify-center w-9 h-9 rounded-lg text-(--brand-text) shrink-0" style={{ background: 'var(--auth-panel-feature-bg)' }}>
                   {icon}
                 </span>
                 <span className="font-medium" style={{ color: 'var(--text)' }}>{text}</span>

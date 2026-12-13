@@ -210,7 +210,7 @@ function DoacaoContent() {
                 transition={{ delay: i * 0.08 }}
               >
                 <span className="text-2xl mb-3 block">{card.icon}</span>
-                <p className="text-lg font-bold text-brand mb-1">{card.amount}</p>
+                <p className="text-lg font-bold text-(--brand-text) mb-1">{card.amount}</p>
                 <p className="text-xs text-text-2 leading-relaxed">{card.desc}</p>
               </motion.div>
             ))}

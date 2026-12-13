@@ -7,7 +7,7 @@ import { useRetryDelay } from '@/lib/client/use-retry-delay';
 import { useUserDraft } from '@/lib/client/use-user-draft';
 import type { OperatingHoursInfo } from '@/lib/contracts/operating-hours';
 import type { Discipline, QuizResult } from '@/lib/contracts/quiz';
-import { EMPTY_QUIZ_DRAFT, freezeQuizSubmission, quizDraftSchema } from '@/lib/contracts/student-drafts';
+import { canPrepareQuiz, EMPTY_QUIZ_DRAFT, freezeQuizSubmission, quizDraftSchema } from '@/lib/contracts/student-drafts';
 import { requestQuizAttempt, requestQuizResult } from './quiz-api';
 
 export function useQuizWorkflow(userId: string, initialHours: OperatingHoursInfo) {
@@ -20,6 +20,7 @@ export function useQuizWorkflow(userId: string, initialHours: OperatingHoursInfo
   const [retryAt, setRetryAt] = useState<number | null>(null);
   const [confirmIncomplete, setConfirmIncomplete] = useState(false);
   const secondsToRetry = useRetryDelay(retryAt);
+  const canStart = ready && canPrepareQuiz(draft, operatingHours.isOpen, secondsToRetry);
   const requestRef = useRef<AbortController | null>(null);
 
   useEffect(() => () => requestRef.current?.abort(), []);
@@ -36,7 +37,7 @@ export function useQuizWorkflow(userId: string, initialHours: OperatingHoursInfo
   };
 
   const startQuiz = async () => {
-    if (!ready || !draft.disciplines.length || requestRef.current || secondsToRetry) return;
+    if (!canStart || requestRef.current) return;
     const controller = new AbortController();
     requestRef.current = controller;
     setLoading(true);
@@ -113,7 +114,7 @@ export function useQuizWorkflow(userId: string, initialHours: OperatingHoursInfo
   };
 
   return {
-    draft, ready, operatingHours, loading, submitting, result, error,
+    draft, ready, operatingHours, canStart, loading, submitting, result, error,
     secondsToRetry, confirmIncomplete, questions, answered, missing,
     storageWarning: status === 'unavailable' || status === 'invalid' || status === 'stopped',
     toggleDiscipline, startQuiz, finishQuiz, reset, moveTo, next, selectAnswer,

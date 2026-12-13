@@ -41,7 +41,7 @@ export default function QuestionCard({ question, questionIndex, totalQuestions, 
           return <label key={alternative.id} className={`flex w-full cursor-pointer items-start gap-3 rounded-xl border p-4 text-left transition-colors focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--brand-hover)] ${selected ? 'border-[var(--brand-hover)] bg-[var(--brand)]/10' : 'border-[var(--border)] hover:border-[var(--border-hover)]'} ${locked ? 'cursor-default' : ''}`}>
             <input type="radio" name={`answer-${question.id}`} value={alternative.id} checked={selected} onChange={() => onSelectAnswer(alternative.id)} className="sr-only" />
             <span aria-hidden="true" className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold ${selected ? 'bg-[var(--brand)] text-white' : 'bg-[var(--surface-2)] text-[var(--text-2)]'}`}>{alternative.id}</span>
-            <span className="min-w-0 break-words pt-0.5 text-sm leading-relaxed text-[var(--text)]">{alternative.text}{selected && <span className="ml-2 text-[var(--brand-hover)]" aria-hidden="true">✓</span>}</span>
+            <span className="min-w-0 break-words pt-0.5 text-sm leading-relaxed text-[var(--text)]">{alternative.text}{selected && <span className="ml-2 text-(--brand-text)" aria-hidden="true">✓</span>}</span>
           </label>;
         })}
       </fieldset>

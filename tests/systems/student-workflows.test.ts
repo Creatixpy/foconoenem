@@ -4,13 +4,58 @@ import { createDraftStore, clearUserDrafts, draftKey } from '../../lib/client/dr
 import { createLatestRequest, deduplicateById } from '../../lib/client/latest-request';
 import { calculateOperatingHours } from '../../lib/contracts/operating-hours';
 import { essayValidation, manualThemeValidation } from '../../lib/contracts/essay-input';
-import { EMPTY_ESSAY_DRAFT, EMPTY_QUIZ_DRAFT, essayDraftSchema, quizDraftSchema, freezeQuizSubmission } from '../../lib/contracts/student-drafts';
+import { essaySubmissionSchema } from '../../lib/contracts/essay';
+import { EMPTY_ESSAY_DRAFT, EMPTY_QUIZ_DRAFT, essayDraftSchema, quizDraftSchema, freezeQuizSubmission, essaySubmissionInput, canPrepareQuiz } from '../../lib/contracts/student-drafts';
 
 const userA = '01928cf9-4aca-4037-8ba0-673edc94be5a';
 const userB = '5549594d-3889-4469-a2e8-e78d0abf1cdb';
 const questionId = '761442a5-05d3-44cb-bf3a-50cc7daf32cf';
 const attemptId = '7590b36d-ec21-47cd-9d72-0c4609ac2c60';
 const requestId = '161cfc57-9270-45cc-b527-b15706f890d2';
+
+describe('envios e retomadas', () => {
+  it.each([
+    ['texto '.repeat(99), false],
+    ['\n texto\t'.repeat(100), true],
+    ['texto\u00a0'.repeat(500), true],
+    ['texto '.repeat(501), false],
+    ['a'.repeat(4802) + ' a'.repeat(99), true],
+    ['a'.repeat(4802) + ' a'.repeat(99) + ' ', false],
+    ['texto '.repeat(100) + '\0', false],
+  ] as const)('mantém os mesmos limites no editor e na API sem cortar o rascunho (caso %#)', (redacao, valid) => {
+    const parsed = essaySubmissionSchema.safeParse({
+      submissionId: requestId, redacao, theme: { mode: 'manual', tema: 'Educação' },
+    });
+    expect(!essayValidation(redacao)).toBe(valid);
+    expect(parsed.success).toBe(valid);
+    if (parsed.success) expect(parsed.data.redacao).toBe(redacao);
+    expect(essayDraftSchema.parse({ ...EMPTY_ESSAY_DRAFT, essay: redacao }).essay).toBe(redacao);
+  });
+
+  it('oferece retomada somente para o mesmo texto e tema enviados', () => {
+    const essay = 'texto '.repeat(100);
+    const inputKey = JSON.stringify({ essay, theme: { mode: 'manual', tema: 'Educação' } });
+    const draft = {
+      ...EMPTY_ESSAY_DRAFT, essay, themeMode: 'manual' as const, manualTheme: ' Educação ',
+      submission: { id: requestId, inputKey },
+    };
+    expect(essaySubmissionInput(draft).previous?.id).toBe(requestId);
+    expect(essaySubmissionInput({ ...draft, essay: essay + 'novo' }).previous).toBeNull();
+    expect(essaySubmissionInput({ ...draft, manualTheme: 'Outro tema' }).previous).toBeNull();
+    expect(essaySubmissionInput({ ...draft, themeMode: 'generated' }).previous).toBeNull();
+    expect(essaySubmissionInput({ ...draft, submission: null }).previous).toBeNull();
+  });
+
+  it('fora do horário permite retomar a preparação, mantendo a espera obrigatória', () => {
+    const draft = quizDraftSchema.parse({ ...EMPTY_QUIZ_DRAFT, disciplines: ['Matemática'] });
+    expect(canPrepareQuiz(draft, false, 0)).toBe(false);
+    expect(canPrepareQuiz(draft, true, 0)).toBe(true);
+    expect(canPrepareQuiz({ ...draft, requestId }, false, 0)).toBe(true);
+    expect(canPrepareQuiz({ ...draft, requestId }, false, 1)).toBe(false);
+    expect(canPrepareQuiz({ ...EMPTY_QUIZ_DRAFT, requestId }, false, 0)).toBe(false);
+  });
+});
+
 function memoryStorage() {
   const values = new Map<string, string>();
   return { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); }, removeItem: (key: string) => { values.delete(key); } };

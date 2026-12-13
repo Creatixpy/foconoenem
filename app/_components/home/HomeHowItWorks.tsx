@@ -34,7 +34,7 @@ export default function HomeHowItWorks() {
         <ol role="list" className="mx-auto grid max-w-5xl gap-8 md:grid-cols-3">
           {STEPS.map(({ title, description }, index) => (
             <li key={title}>
-              <span className="mb-4 inline-flex h-11 w-11 items-center justify-center rounded-full bg-[var(--brand-soft)] text-sm font-bold text-[var(--brand)]" aria-hidden="true">
+              <span className="mb-4 inline-flex h-11 w-11 items-center justify-center rounded-full bg-[var(--brand-soft)] text-sm font-bold text-(--brand-text)" aria-hidden="true">
                 {String(index + 1).padStart(2, '0')}
               </span>
               <h3 className="text-lg">{title}</h3>

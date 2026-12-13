@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { completionText, isRetryableGroqError, TransientAiError } from '@/lib/ai/groq';
 import { withGroqRetry } from '@/lib/ai/retry';
 import type { UserSubscriptionSummary } from '@/lib/constants/subscriptions';
 import { createAdminClient } from '@/lib/db/server';
@@ -29,43 +30,22 @@ export type AiCompletionResult = {
 };
 
 export type UserAiRuntime = {
+  signal?: AbortSignal;
   subscription: UserSubscriptionSummary;
   complete: (request: AiCompletionRequest) => Promise<AiCompletionResult>;
 };
 
-type CompletionResponse = {
-  choices?: Array<{ message?: { content?: string | null } }>;
-};
-
-type CompletionClient = {
-  chat: {
-    completions: {
-      create: (
-        params: {
-          model: string;
-          messages: AiExecutorMessage[];
-          temperature: number;
-          max_completion_tokens: number;
-          top_p: number;
-          stream: false;
-          response_format?: { type: 'json_object' };
-        },
-        options?: { timeout?: number }
-      ) => Promise<CompletionResponse>;
-    };
-  };
-};
-
 function createGroqRuntime(
   subscription: UserSubscriptionSummary,
-  tier: AiCompletionResult['tier']
+  tier: AiCompletionResult['tier'],
+  signal?: AbortSignal,
 ): UserAiRuntime {
   return {
     subscription,
+    signal,
     async complete(request) {
       const { result, provider } = await withGroqRetry(request.label, async (currentProvider) => {
-        const completionClient = currentProvider.client as unknown as CompletionClient;
-        const response = await completionClient.chat.completions.create(
+        const response = await currentProvider.client.chat.completions.create(
           {
             model: currentProvider.model,
             messages: request.messages,
@@ -75,21 +55,19 @@ function createGroqRuntime(
             stream: false,
             ...(request.expectJson ? { response_format: { type: 'json_object' as const } } : {}),
           },
-          { timeout: 30_000 }
+          { signal }
         );
 
-        const content = response.choices?.[0]?.message?.content?.trim() ?? '';
-        if (!content) {
-          throw new Error('A IA não retornou conteúdo.');
-        }
-
-        return {
-          content,
-          model: currentProvider.model,
-        };
+        return { content: completionText(response), model: currentProvider.model };
       }, {
+        signal,
         maxAttempts: request.maxAttempts,
         providerOffset: request.providerOffset,
+      }).catch((error: unknown) => {
+        signal?.throwIfAborted();
+        // Never persist SDK messages or generated content in submission errors.
+        if (isRetryableGroqError(error)) throw new TransientAiError('Falha temporária na resposta da IA.');
+        throw new Error('Serviço de IA indisponível.');
       });
 
       return {
@@ -102,12 +80,12 @@ function createGroqRuntime(
   };
 }
 
-export async function getUserAiRuntime(userId: string): Promise<UserAiRuntime> {
+export async function getUserAiRuntime(userId: string, signal?: AbortSignal): Promise<UserAiRuntime> {
   const adminClient = createAdminClient();
   if (!adminClient) {
     throw new Error('Supabase service role não configurado.');
   }
 
   const subscription = toSubscriptionSummary(await getUserSubscription(adminClient, userId));
-  return createGroqRuntime(subscription, subscription.hasMaxAccess ? 'max' : 'standard');
+  return createGroqRuntime(subscription, subscription.hasMaxAccess ? 'max' : 'standard', signal);
 }

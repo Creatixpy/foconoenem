@@ -43,17 +43,14 @@ export async function POST(request: NextRequest) {
 
   let articles: NewsApiArticle[];
   try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), NEWSAPI_TIMEOUT_MS);
     articles = await fetchNewsApiArticles({
       apiKey,
       keywords: KEYWORDS,
       endpoint: NEWS_API_ENDPOINT,
-      signal: controller.signal,
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(NEWSAPI_TIMEOUT_MS)]),
     });
-    clearTimeout(timeout);
-  } catch (error) {
-    console.error('Falha ao consultar a NewsAPI:', error);
+  } catch {
+    console.error('Falha ao consultar a NewsAPI.');
     return NextResponse.json(
       { error: 'Não foi possível consultar a NewsAPI no momento.' },
       { status: 502 }
@@ -83,23 +80,27 @@ export async function POST(request: NextRequest) {
     });
   }
 
-  const existingSlugs = await findExistingSlugs(supabaseAdmin, uniqueRecords.map((record) => record.slug));
-
-  const freshRecords = uniqueRecords.filter((record) => !existingSlugs.has(record.slug));
-
-  if (freshRecords.length === 0) {
-    return NextResponse.json({
-      imported: 0,
-      skipped: uniqueRecords.length,
-      message: 'Todas as notícias já estão cadastradas.',
-    });
-  }
-
-  let insertedCount = 0;
+  let insertedCount: number;
+  let skipped: number;
   try {
-    insertedCount = await insertNewsRecords(supabaseAdmin, freshRecords);
-  } catch (insertError) {
-    console.error('Erro ao inserir notícias:', insertError);
+    const existingSlugs = await findExistingSlugs(
+      supabaseAdmin, uniqueRecords.map((record) => record.slug), request.signal
+    );
+    const freshRecords = uniqueRecords.filter((record) => !existingSlugs.has(record.slug));
+    skipped = uniqueRecords.length - freshRecords.length;
+
+    if (freshRecords.length === 0) {
+      return NextResponse.json({
+        imported: 0,
+        skipped,
+        message: 'Todas as notícias já estão cadastradas.',
+      });
+    }
+
+    insertedCount = await insertNewsRecords(supabaseAdmin, freshRecords, request.signal);
+  } catch {
+    if (request.signal.aborted) return NextResponse.json({ error: 'Operação cancelada.' }, { status: 499 });
+    console.error('Erro ao verificar ou inserir notícias.');
     return NextResponse.json(
       { error: 'Falha ao salvar notícias.' },
       { status: 500 }
@@ -112,7 +113,7 @@ export async function POST(request: NextRequest) {
     action: 'news_import',
     details: {
       imported: insertedCount,
-      skipped: uniqueRecords.length - freshRecords.length,
+      skipped,
       totalConsulta: articles.length,
     },
   });
@@ -120,7 +121,7 @@ export async function POST(request: NextRequest) {
 
   return NextResponse.json({
     imported: insertedCount,
-    skipped: uniqueRecords.length - freshRecords.length,
+    skipped,
     totalConsulta: articles.length,
     details: { mode: authResult.mode },
   });

@@ -20,7 +20,7 @@ const DISCIPLINE_DETAILS: Record<Discipline, { description: string; icon: string
 
 function QuizWorkflow({ userId, initialHours }: { userId: string; initialHours: OperatingHoursInfo }) {
   const {
-    draft, ready, operatingHours, loading, submitting, result, error,
+    draft, ready, operatingHours, canStart, loading, submitting, result, error,
     secondsToRetry, confirmIncomplete, questions, answered, missing, storageWarning,
     toggleDiscipline, startQuiz, finishQuiz, reset, moveTo, next, selectAnswer,
   } = useQuizWorkflow(userId, initialHours);
@@ -88,7 +88,8 @@ function QuizWorkflow({ userId, initialHours }: { userId: string; initialHours: 
       </section>
       {storageWarning && <FlowStatus>O salvamento nesta aba está indisponível. Mantenha a página aberta durante o simulado.</FlowStatus>}
       {error && <FlowStatus error>{error}{secondsToRetry > 0 && ` Aguarde ${secondsToRetry}s.`}</FlowStatus>}
-      <button type="button" onClick={() => void startQuiz()} disabled={!draft.disciplines.length || !operatingHours.isOpen || secondsToRetry > 0} className="rounded-lg bg-[var(--brand)] px-8 py-3 font-medium text-white hover:bg-[var(--brand-hover)] disabled:cursor-not-allowed disabled:opacity-50">
+      {!operatingHours.isOpen && draft.requestId && <FlowStatus>Você pode recuperar um simulado já preparado. Para iniciar outro, aguarde a abertura.</FlowStatus>}
+      <button type="button" onClick={() => void startQuiz()} disabled={!canStart} className="rounded-lg bg-[var(--brand)] px-8 py-3 font-medium text-white hover:bg-[var(--brand-hover)] disabled:cursor-not-allowed disabled:opacity-50">
         {draft.requestId ? 'Retomar preparação do simulado' : 'Iniciar simulado'}
       </button>
     </div>

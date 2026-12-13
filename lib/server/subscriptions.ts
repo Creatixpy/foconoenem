@@ -12,6 +12,7 @@ import {
   type UserSubscriptionSummary,
 } from '@/lib/constants/subscriptions';
 import { createAdminClient } from '@/lib/db/server';
+import { runQuery } from '@/lib/db/query';
 import { getSubscriptionRecord } from '@/lib/db/repositories/accounts';
 import { getStripe, getStripeStringId } from '@/lib/server/stripe';
 import type { Database, Json } from '@/types/supabase';
@@ -97,7 +98,7 @@ function getInvoiceSubscriptionId(invoice: Stripe.Invoice) {
     subscription?: string | Stripe.Subscription | null;
   };
 
-  return getStripeStringId(source.subscription ?? null);
+  return getStripeStringId(invoice.parent?.subscription_details?.subscription ?? source.subscription);
 }
 
 function normalizeSubscriptionStatus(status: Stripe.Subscription.Status): SubscriptionStatus {
@@ -215,17 +216,21 @@ export function toSubscriptionSummary(subscription: SubscriptionRow | null): Use
     return buildFreeSubscriptionSummary();
   }
 
+  const hasMaxAccess = hasMaxPlanAccess(subscription);
+  const currentPeriodEnd = getSubscriptionAccessEndIso(subscription);
   return {
     planCode: subscription.plan_code === MAX_PLAN_CODE ? MAX_PLAN_CODE : 'free',
     planName: subscription.plan_name || MAX_PLAN_NAME,
     provider: subscription.provider === 'stripe' ? 'stripe' : null,
     status: subscription.status as SubscriptionStatus,
-    hasMaxAccess: hasMaxPlanAccess(subscription),
+    hasMaxAccess,
     trialEligible: canStartMaxTrial(subscription),
     trialDays: MAX_PLAN_TRIAL_DAYS,
     cancelAtPeriodEnd: subscription.cancel_at_period_end,
-    currentPeriodEnd: getSubscriptionAccessEndIso(subscription),
-    renewsAt: subscription.renews_at ?? getSubscriptionAccessEndIso(subscription),
+    currentPeriodEnd,
+    renewsAt: hasMaxAccess && !subscription.cancel_at_period_end && !subscription.cancel_at
+      ? subscription.renews_at ?? currentPeriodEnd
+      : null,
     canceledAt: subscription.canceled_at,
     latestCheckoutSessionId: subscription.latest_checkout_session_id,
     stripeCustomerId: subscription.stripe_customer_id,
@@ -277,48 +282,21 @@ async function findSubscriptionByStripeRefs(
     userId?: string | null;
   }
 ) {
-  if (refs.stripeSubscriptionId) {
-    const { data, error } = await adminClient
+  const keys = [
+    ['stripe_subscription_id', refs.stripeSubscriptionId],
+    ['user_id', refs.userId],
+    ['stripe_customer_id', refs.stripeCustomerId],
+  ] as const;
+  for (const [column, value] of keys) {
+    if (!value) continue;
+    const row = await runQuery((signal) => adminClient
       .from('subscriptions')
       .select('*')
-      .eq('stripe_subscription_id', refs.stripeSubscriptionId)
-      .maybeSingle();
-
-    if (error) {
-      throw new Error(`Falha ao buscar assinatura por subscription_id: ${error.message}`);
-    }
-
-    if (data) return data;
+      .eq(column, value)
+      .abortSignal(signal)
+      .maybeSingle());
+    if (row) return row;
   }
-
-  if (refs.userId) {
-    const { data, error } = await adminClient
-      .from('subscriptions')
-      .select('*')
-      .eq('user_id', refs.userId)
-      .maybeSingle();
-
-    if (error) {
-      throw new Error(`Falha ao buscar assinatura por user_id: ${error.message}`);
-    }
-
-    if (data) return data;
-  }
-
-  if (refs.stripeCustomerId) {
-    const { data, error } = await adminClient
-      .from('subscriptions')
-      .select('*')
-      .eq('stripe_customer_id', refs.stripeCustomerId)
-      .maybeSingle();
-
-    if (error) {
-      throw new Error(`Falha ao buscar assinatura por customer_id: ${error.message}`);
-    }
-
-    if (data) return data;
-  }
-
   return null;
 }
 
@@ -507,15 +485,24 @@ export async function upsertSubscriptionFromStripeObject(
     userId: hints.userIdHint ?? null,
   });
 
-  const userId =
-    getStripeMetadataValue(subscription.metadata, 'supabase_user_id') ??
-    customerUserId ??
-    existing?.user_id ??
-    hints.userIdHint ??
-    null;
+  const priceId = getStripeSubscriptionPriceId(subscription);
+  const knownSubscription = existing?.stripe_subscription_id === subscription.id;
+  // A retired price is valid only for the subscription that already used it.
+  if (!priceId || (priceId !== getMaxSubscriptionPriceId() &&
+      !(knownSubscription && priceId === existing.stripe_price_id))) {
+    return null;
+  }
 
-  if (!userId) {
-    throw new Error('Não foi possível determinar o usuário da assinatura Stripe.');
+  const owners = [
+    getStripeMetadataValue(subscription.metadata, 'supabase_user_id'),
+    customerUserId,
+    existing?.user_id,
+    hints.userIdHint,
+  ].filter((id): id is string => Boolean(id));
+  const [userId] = owners;
+  if (!userId || owners.some((id) => id !== userId) ||
+      !customerId || (existing?.stripe_customer_id && existing.stripe_customer_id !== customerId)) {
+    throw new Error('Vínculo de usuário ou cliente Stripe inválido.');
   }
 
   const normalizedStatus = normalizeSubscriptionStatus(subscription.status);
@@ -531,7 +518,7 @@ export async function upsertSubscriptionFromStripeObject(
     status: normalizedStatus,
     stripe_customer_id: customerId,
     stripe_subscription_id: subscription.id,
-    stripe_price_id: getStripeSubscriptionPriceId(subscription),
+    stripe_price_id: priceId,
     latest_checkout_session_id: hints.checkoutSessionId ?? existing?.latest_checkout_session_id ?? null,
     latest_checkout_expires_at: hints.checkoutExpiresAt ?? existing?.latest_checkout_expires_at ?? null,
     current_period_start: currentPeriodStart,
@@ -619,6 +606,12 @@ export function buildSubscriptionEventInsert(event: Stripe.Event): SubscriptionE
   };
 }
 
+function subscriptionResult(subscription: SubscriptionRow | null) {
+  return subscription
+    ? { status: 'processed' as const, reason: null, subscription }
+    : { status: 'ignored' as const, reason: 'unrecognized_subscription_price', subscription: null };
+}
+
 export async function processSubscriptionWebhookEvent(
   adminClient: AdminClient,
   event: Stripe.Event
@@ -655,11 +648,7 @@ export async function processSubscriptionWebhookEvent(
       },
     });
 
-    return {
-      status: 'processed' as const,
-      reason: null,
-      subscription: synced,
-    };
+    return subscriptionResult(synced);
   }
 
   if (
@@ -674,11 +663,7 @@ export async function processSubscriptionWebhookEvent(
       },
     });
 
-    return {
-      status: 'processed' as const,
-      reason: null,
-      subscription: synced,
-    };
+    return subscriptionResult(synced);
   }
 
   if (event.type === 'invoice.paid' || event.type === 'invoice.payment_failed') {
@@ -699,11 +684,7 @@ export async function processSubscriptionWebhookEvent(
       },
     });
 
-    return {
-      status: 'processed' as const,
-      reason: null,
-      subscription: synced,
-    };
+    return subscriptionResult(synced);
   }
 
   return {

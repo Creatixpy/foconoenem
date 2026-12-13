@@ -14,7 +14,7 @@
 .content ol { list-style: decimal; }
 .content li { margin-block: 0.5em; }
 .content blockquote { margin-block: 1.5em; border-inline-start: 3px solid var(--brand-hover); padding-inline-start: 1em; color: var(--text-2); }
-.content a { color: var(--brand-hover); text-decoration: underline; text-underline-offset: 0.2em; }
+.content a { color: var(--brand-text); text-decoration: underline; text-underline-offset: 0.2em; }
 .content a:hover { color: var(--text); }
 .content :is(strong, b) { color: var(--text); font-weight: 700; }
 .content hr { margin-block: 2em; border-color: var(--border); }

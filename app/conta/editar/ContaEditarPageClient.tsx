@@ -87,13 +87,23 @@ function SuccessToast({ message, visible }: { message: string; visible: boolean 
 /* ================================================================== */
 
 export default function ContaEditarPageClient() {
-  const router = useRouter();
-  const { user, profile, initialized, loading: authLoading, updateProfile } = useAuth();
+  const auth = useAuth();
+  return <ProfileForm key={auth.user?.id} auth={auth} />;
+}
 
-  const [nome, setNome] = useState('');
-  const [bio, setBio] = useState('');
-  const [objetivo, setObjetivo] = useState('');
-  const [anoEnem, setAnoEnem] = useState('');
+function ProfileForm({ auth }: { auth: ReturnType<typeof useAuth> }) {
+  const router = useRouter();
+  const { user, profile, initialized, loading: authLoading, updateProfile } = auth;
+
+  // A late profile response can fill untouched fields without replacing edits.
+  const [editedName, setNome] = useState<string>();
+  const [editedBio, setBio] = useState<string>();
+  const [editedGoal, setObjetivo] = useState<string>();
+  const [editedYear, setAnoEnem] = useState<string>();
+  const nome = editedName ?? profile?.nome_completo ?? '';
+  const bio = editedBio ?? profile?.bio ?? '';
+  const objetivo = editedGoal ?? profile?.objetivo ?? '';
+  const anoEnem = editedYear ?? String(profile?.ano_enem ?? '');
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -111,16 +121,6 @@ export default function ContaEditarPageClient() {
       router.replace('/login');
     }
   }, [initialized, user, router]);
-
-  // Populate form from profile
-  useEffect(() => {
-    if (profile) {
-      setNome(profile.nome_completo ?? '');
-      setBio(profile.bio ?? '');
-      setObjetivo(profile.objetivo ?? '');
-      setAnoEnem(profile.ano_enem ? String(profile.ano_enem) : '');
-    }
-  }, [profile]);
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();

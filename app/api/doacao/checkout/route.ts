@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createAdminClient } from '@/lib/db/server';
 import { handleApiError } from '@/lib/server/security';
-import { ensureTrustedOrigin } from '@/lib/server/request-origin';
+import { ensureTrustedOrigin, getRequestOrigin } from '@/lib/server/request-origin';
 import { checkRateLimit } from '@/lib/server/rate-limit';
 import { getStripe, getStripeStringId } from '@/lib/server/stripe';
 import type { Json } from '@/types/supabase';
@@ -50,7 +50,7 @@ export async function POST(request: NextRequest) {
     const amountCents = Math.round(amount * 100);
 
     checkoutId = randomUUID();
-    const origin = request.nextUrl.origin;
+    const origin = getRequestOrigin(request) ?? request.nextUrl.origin;
     const successUrl = `${origin}/doacao/sucesso?session_id={CHECKOUT_SESSION_ID}`;
     const cancelUrl = `${origin}/doacao?canceled=true`;
 
@@ -136,12 +136,11 @@ export async function POST(request: NextRequest) {
     });
   } catch (error) {
     if (checkoutId && adminClient) {
-      const message = error instanceof Error ? error.message : 'Erro desconhecido';
       await adminClient
         .from('donation_checkouts')
         .update({
           status: 'checkout_failed',
-          failure_reason: message,
+          failure_reason: 'checkout_failed',
         })
         .eq('client_reference_id', checkoutId);
     }

@@ -14,7 +14,7 @@ import {
   useCallback,
   type ReactNode,
 } from 'react';
-import type { User, Session } from '@supabase/supabase-js';
+import { isAuthSessionMissingError, type User, type Session } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/client';
 import { SESSION_CONFIG } from './constants';
 import { updateLastActivity, isSessionIdle, clearAuthStorage } from './security';
@@ -106,6 +106,7 @@ export function AuthProvider({
 
     try {
       let existingProfile = await getUserProfile();
+      if (!isMountedRef.current || (existingProfile && existingProfile.user_id !== sessionUser.id)) return;
 
       if (!existingProfile) {
         existingProfile = await createUserProfile(
@@ -135,8 +136,8 @@ export function AuthProvider({
       if (isMountedRef.current) {
         setProfile(existingProfile);
       }
-    } catch (error) {
-      console.error('Erro ao sincronizar perfil:', error);
+    } catch {
+      console.error('Erro ao sincronizar perfil.');
     } finally {
       signupContextRef.current = null;
     }
@@ -249,10 +250,10 @@ export function AuthProvider({
           setSession(sessionData.session);
           await resolveProfile(sessionUser);
         } else {
-          // I07: Use getUser() for server-validated bootstrap instead of getSession()
+          // A missing session is the expected anonymous state.
           const { data: userData, error: userError } = await supabase.auth.getUser();
 
-          if (userError) throw userError;
+          if (userError && !isAuthSessionMissingError(userError)) throw userError;
 
           if (!isMountedRef.current) return;
 
@@ -265,8 +266,8 @@ export function AuthProvider({
 
           await resolveProfile(sessionUser);
         }
-      } catch (error) {
-        console.error('Erro ao obter sessão:', error);
+      } catch {
+        console.error('Falha ao consultar a sessão.');
         if (isMountedRef.current) {
           setUser(null);
           setSession(null);
@@ -284,8 +285,9 @@ export function AuthProvider({
 
     // Listen for auth state changes
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      async (event, newSession) => {
-        if (!isMountedRef.current) return;
+      (event, newSession) => {
+        // The verified bootstrap already loads the initial profile.
+        if (!isMountedRef.current || event === 'INITIAL_SESSION') return;
 
         const sessionUser = newSession?.user ?? null;
 
@@ -299,7 +301,7 @@ export function AuthProvider({
             clearAuthStorage();
           }
         } else if (sessionUser) {
-          await resolveProfile(sessionUser);
+          if (event !== 'TOKEN_REFRESHED') void resolveProfile(sessionUser);
           updateLastActivity();
         }
 
@@ -318,7 +320,7 @@ export function AuthProvider({
   const value: AuthContextType = {
     user,
     session,
-    profile,
+    profile: profile?.user_id === user?.id ? profile : null,
     loading,
     initialized,
     signOut: handleSignOut,

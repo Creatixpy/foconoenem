@@ -25,7 +25,11 @@ export async function generateQuestionsForDiscipline(
 
   const response = await requestStructuredCompletion({
     runtime,
-    schema: generatedQuestionsResponseSchema,
+    schema: generatedQuestionsResponseSchema.refine(({ questions }) =>
+      questions.length === input.count &&
+      questions.every((question) => !question.discipline || question.discipline === input.discipline) &&
+      new Set(questions.map((question) => normalizeText(question.text))).size === input.count,
+    { message: 'A IA deve retornar questões distintas da disciplina solicitada.' }),
     label: `generate-questions:${input.discipline}`,
     system: SYSTEM_PROMPT,
     user: `Crie exatamente ${input.count} questões desafiadoras de ${input.discipline}.
@@ -46,22 +50,10 @@ Formato: {"questions":[{"discipline":"${input.discipline}","topic":"assunto","di
     maxTokens: 4_096,
   });
 
-  const seen = new Set<string>();
-  const questions: CanonicalQuestion[] = [];
-  for (const question of response.data.questions) {
-    const signature = normalizeText(question.text);
-    if (seen.has(signature)) continue;
-    seen.add(signature);
-    questions.push({
-      ...question,
-      id: randomUUID(),
-      discipline: input.discipline,
-    });
-  }
-
-  if (questions.length < input.count) {
-    throw new Error(`A IA retornou somente ${questions.length} questão(ões) válidas.`);
-  }
-
-  return { questions: questions.slice(0, input.count), provider: response.provider };
+  const questions = response.data.questions.map((question) => ({
+    ...question,
+    id: randomUUID(),
+    discipline: input.discipline,
+  }));
+  return { questions, provider: response.provider };
 }

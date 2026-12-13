@@ -98,7 +98,7 @@ export default function ForgotPasswordPage() {
           href={AUTH_PATHS.LOGIN}
           className="
             inline-flex items-center gap-2 mt-8
-            text-sm font-medium text-[var(--brand)] hover:text-[var(--brand-hover)] transition-colors
+            text-sm font-medium text-(--brand-text) hover:text-(--brand-text-hover) transition-colors
           "
         >
           <ArrowLeftIcon /> Voltar para o login

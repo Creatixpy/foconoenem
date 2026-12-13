@@ -60,13 +60,13 @@ export async function POST(request: NextRequest) {
     const outcome = await correctEssay(
       adminClient,
       async () => {
-        aiRuntime = await getStudyAiRuntime(auth.userId);
+        aiRuntime = await getStudyAiRuntime(auth.userId, request.signal);
         return aiRuntime;
       },
       {
         submissionId: parsed.data.submissionId,
         userId: auth.userId,
-        essay: parsed.data.redacao.replace(/\0/g, ''),
+        essay: parsed.data.redacao,
         theme: parsed.data.theme,
       }
     );
@@ -116,10 +116,10 @@ export async function POST(request: NextRequest) {
         { status: 403 }
       );
     }
-    console.error('Falha ao corrigir redação:', error);
     if (error instanceof EssayServiceError && error.kind === 'theme_not_found') {
       return NextResponse.json({ error: 'theme_not_found' }, { status: 400 });
     }
+    if (!request.signal.aborted) console.error('Falha ao corrigir redação.');
     return NextResponse.json(
       {
         error: 'correction_unavailable',

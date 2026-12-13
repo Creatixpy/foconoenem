@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { buildGroqProviders, GROQ_MAX_ATTEMPTS, isRateLimitError } from '@/lib/ai/groq';
+import { completionText } from '@/lib/ai/groq';
+import { withGroqRetry } from '@/lib/ai/retry';
 import { searchNoticias as searchNoticiasAprovadas } from '@/lib/server/noticias';
 import { checkRateLimit } from '@/lib/server/rate-limit';
 import { ensureTrustedOrigin } from '@/lib/server/request-origin';
@@ -83,18 +84,6 @@ export async function POST(request: NextRequest) {
 
     const articleContext = articles.map(formatArticleForPrompt).join('\n\n---\n\n');
 
-    let providers: Awaited<ReturnType<typeof buildGroqProviders>>;
-    try {
-      providers = await buildGroqProviders();
-    } catch {
-      return NextResponse.json(
-        {
-          error: 'Serviço de IA indisponível no momento.',
-        },
-        { status: 503 }
-      );
-    }
-
     const prompt = `Você é um assistente da AprovIA.
 
 Use exclusivamente as notícias fornecidas abaixo para responder à pergunta do usuário.
@@ -109,66 +98,33 @@ ${articleContext}
 
 Responda em português do Brasil, com linguagem clara para estudantes, em até 6 parágrafos curtos.`;
 
-    const attemptsLog: string[] = [];
+    try {
+      const { result, provider } = await withGroqRetry('news-summary', async ({ client, model }) => {
+        const completion = await client.chat.completions.create({
+          messages: [{ role: 'user', content: prompt }],
+          model,
+          temperature: 0.3,
+          max_completion_tokens: 2048,
+          top_p: 1,
+          stream: false,
+        }, { signal: request.signal });
+        return { noticias: completionText(completion), modelo: model };
+      }, { signal: request.signal });
 
-    for (let providerIndex = 0; providerIndex < providers.length; providerIndex++) {
-      const provider = providers[providerIndex];
-      let attempt = 0;
-
-      while (attempt < GROQ_MAX_ATTEMPTS) {
-        attempt++;
-        try {
-          const completion = await provider.client.chat.completions.create({
-            messages: [{ role: 'user', content: prompt }],
-            model: provider.model,
-            temperature: 0.3,
-            max_completion_tokens: 2048,
-            top_p: 1,
-            stream: false,
-          });
-
-          const aiContent = completion.choices?.[0]?.message?.content?.trim() ?? '';
-          if (!aiContent) {
-            throw new Error('Resposta vazia da IA');
-          }
-
-          return NextResponse.json({
-            noticias: aiContent,
-            modelo: provider.model,
-            provider: provider.name,
-            fontes: articles.map((article) => ({
-              titulo: article.titulo,
-              slug: article.slug,
-              data_publicacao: article.data_publicacao,
-              fonte_url: article.fonte_url,
-            })),
-          });
-        } catch (error) {
-          const detail = error instanceof Error ? error.message : String(error);
-          attemptsLog.push(`(${provider.name}) tentativa ${attempt}: ${detail}`);
-          console.error(`Erro na síntese de notícias com IA (${provider.name}, tentativa ${attempt}):`, error);
-
-          if (isRateLimitError(error) && providerIndex < providers.length - 1) {
-            break;
-          }
-        }
-      }
+      return NextResponse.json({
+        ...result,
+        provider,
+        fontes: articles.map(({ titulo, slug, data_publicacao, fonte_url }) => ({
+          titulo, slug, data_publicacao, fonte_url,
+        })),
+      });
+    } catch {
+      return NextResponse.json(
+        { error: 'Não foi possível gerar o resumo das notícias agora.' },
+        { status: request.signal.aborted ? 499 : 503 }
+      );
     }
-
-    return NextResponse.json(
-      {
-        error: 'Não foi possível gerar o resumo das notícias agora.',
-      },
-      { status: 503 }
-    );
-  } catch (error) {
-    console.error('Erro na API de busca de notícias com IA:', error);
-
-    return NextResponse.json(
-      {
-        error: 'Erro ao processar a solicitação de resumo de notícias.',
-      },
-      { status: 500 }
-    );
+  } catch {
+    return NextResponse.json({ error: 'Erro ao processar a solicitação de resumo de notícias.' }, { status: 500 });
   }
 }

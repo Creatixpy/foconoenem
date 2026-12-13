@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { Analytics } from '@vercel/analytics/react';
 import { SpeedInsights } from '@vercel/speed-insights/react';
@@ -13,10 +13,6 @@ type CookiePreferences = {
 };
 
 const STORAGE_KEY = 'fne.cookie-preferences.v1';
-const NO_CONSENT_SNAPSHOT = JSON.stringify({
-  ready: true,
-  preferences: null,
-} satisfies ConsentSnapshot);
 
 function buildPreferences(analytics: boolean): CookiePreferences {
   return {
@@ -57,41 +53,8 @@ function persistPreferences(preferences: CookiePreferences) {
   }
 }
 
-function setConsentDocumentFlag(hasPreferences: boolean) {
-  if (typeof document === 'undefined') return;
-
-  if (hasPreferences) {
-    document.documentElement.dataset.fneCookieConsent = 'saved';
-  } else {
-    delete document.documentElement.dataset.fneCookieConsent;
-  }
-}
-
-function setPanelDocumentFlag(isOpen: boolean) {
-  if (typeof document === 'undefined') return;
-
-  if (isOpen) {
-    document.documentElement.dataset.fneCookiePanel = 'open';
-  } else {
-    delete document.documentElement.dataset.fneCookiePanel;
-  }
-}
-
-type ConsentSnapshot = {
-  ready: boolean;
-  preferences: CookiePreferences | null;
-};
-
-function getConsentSnapshot(): string {
-  if (typeof window === 'undefined') {
-    return NO_CONSENT_SNAPSHOT;
-  }
-
-  return JSON.stringify({ ready: true, preferences: readPreferences() } satisfies ConsentSnapshot);
-}
-
-function getServerConsentSnapshot(): string {
-  return NO_CONSENT_SNAPSHOT;
+function getAnalyticsPreference() {
+  return readPreferences()?.analytics ?? null;
 }
 
 function subscribeToConsentChanges(callback: () => void) {
@@ -111,21 +74,38 @@ type ConsentAwareTelemetryProps = {
 };
 
 export default function ConsentAwareTelemetry({ enabled }: ConsentAwareTelemetryProps) {
-  const snapshot = useSyncExternalStore(
-    subscribeToConsentChanges,
-    getConsentSnapshot,
-    getServerConsentSnapshot
+  // During hydration neither the banner nor optional scripts can know the
+  // browser's saved choice. Only show the banner once we know it is absent.
+  const preference = useSyncExternalStore<boolean | null | undefined>(
+    subscribeToConsentChanges, getAnalyticsPreference, () => undefined
   );
-  const { ready, preferences } = JSON.parse(snapshot) as ConsentSnapshot;
   const [isPanelOpen, setIsPanelOpen] = useState(false);
   const [analyticsDraft, setAnalyticsDraft] = useState(false);
   const [fallbackPreferences, setFallbackPreferences] = useState<CookiePreferences | null>(null);
-  const effectivePreferences = preferences ?? fallbackPreferences;
+  const storageFailed = useRef(false);
+
+  // Vercel scripts can stay loaded after the preference panel is closed.
+  // Check again on dispatch, including after revocation in another tab.
+  const beforeSend = useCallback(<T extends { url: string; route?: string }>(event: T): T | null => {
+    if (storageFailed.current || !readPreferences()?.analytics) return null;
+    try {
+      const url = new URL(event.url, window.location.origin);
+      if (url.origin !== window.location.origin || /^\/(auth|reset-password|resultados)(\/|$)/.test(url.pathname)) {
+        return null;
+      }
+      return {
+        ...event,
+        url: url.origin + url.pathname,
+        ...(event.route && { route: event.route.split(/[?#]/, 1)[0] }),
+      };
+    } catch {
+      return null;
+    }
+  }, []);
 
   useEffect(() => {
     const openPreferences = () => {
-      const current = readPreferences() ?? fallbackPreferences;
-      setPanelDocumentFlag(true);
+      const current = fallbackPreferences ?? readPreferences();
       setAnalyticsDraft(current?.analytics ?? false);
       setIsPanelOpen(true);
     };
@@ -137,29 +117,28 @@ export default function ConsentAwareTelemetry({ enabled }: ConsentAwareTelemetry
   function savePreferences(analytics: boolean) {
     const nextPreferences = buildPreferences(analytics);
     const persisted = persistPreferences(nextPreferences);
+    storageFailed.current = !persisted;
     setFallbackPreferences(persisted ? null : nextPreferences);
-    setConsentDocumentFlag(true);
-    setPanelDocumentFlag(false);
     window.dispatchEvent(new Event('fne:cookie-consent-updated'));
     setAnalyticsDraft(analytics);
     setIsPanelOpen(false);
   }
 
-  const analyticsAllowed = enabled && effectivePreferences?.analytics === true;
-  const shouldShowPanel = ready && (!effectivePreferences || isPanelOpen);
+  const analyticsAllowed = enabled && !fallbackPreferences && preference === true;
+  const shouldShowPanel = isPanelOpen || (!fallbackPreferences && preference === null);
 
   return (
     <>
       {analyticsAllowed && (
         <>
-          <SpeedInsights debug={false} />
-          <Analytics debug={false} mode="production" />
+          <SpeedInsights debug={false} beforeSend={beforeSend} />
+          <Analytics debug={false} mode="production" beforeSend={beforeSend} />
         </>
       )}
 
       {shouldShowPanel && (
         <div
-          className="fne-cookie-consent-panel fixed inset-x-0 bottom-3 z-50 px-3 sm:bottom-5 sm:px-5"
+          className="fixed inset-x-0 bottom-3 z-50 px-3 sm:bottom-5 sm:px-5"
           role="region"
           aria-labelledby="cookie-consent-title"
         >
@@ -170,7 +149,7 @@ export default function ConsentAwareTelemetry({ enabled }: ConsentAwareTelemetry
               <div className="flex gap-3">
                 <span
                   aria-hidden="true"
-                  className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--brand-soft)] text-[var(--brand)]"
+                  className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--brand-soft)] text-(--brand-text)"
                 >
                   <span className="h-3 w-5 -rotate-45 border-b-2 border-l-2 border-current" />
                 </span>
@@ -180,7 +159,7 @@ export default function ConsentAwareTelemetry({ enabled }: ConsentAwareTelemetry
                     <h2 id="cookie-consent-title" className="text-base font-semibold text-[var(--text)]">
                       Preferências de cookies
                     </h2>
-                    <span className="rounded-full border border-[var(--brand)]/20 bg-[var(--brand-soft)] px-2.5 py-1 text-xs font-medium text-[var(--brand)]">
+                    <span className="rounded-full border border-[var(--brand)]/20 bg-[var(--brand-soft)] px-2.5 py-1 text-xs font-medium text-(--brand-text)">
                       Essenciais ativos
                     </span>
                   </div>
@@ -189,7 +168,7 @@ export default function ConsentAwareTelemetry({ enabled }: ConsentAwareTelemetry
                   </p>
                   <Link
                     href="/privacidade"
-                    className="mt-2 inline-flex text-sm font-medium text-[var(--brand)] transition-colors hover:text-[var(--brand-hover)]"
+                    className="mt-2 inline-flex text-sm font-medium text-(--brand-text) transition-colors hover:text-(--brand-text-hover)"
                   >
                     Ver Política de Privacidade
                   </Link>

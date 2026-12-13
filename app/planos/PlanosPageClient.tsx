@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
   FREE_PLAN_NAME,
@@ -150,44 +150,42 @@ export default function PlanosPageClient() {
 
   const subscriptionState = searchParams.get('subscription');
 
-  const fetchStatus = useCallback(async () => {
-    setLoadingStatus(true);
-    setError('');
-
-    try {
-      const response = await fetch('/api/assinatura/status', {
-        cache: 'no-store',
-        headers: { Accept: 'application/json' },
-      });
-      const payload = await response.json().catch(() => null);
-
-      if (!response.ok || !payload?.subscription) {
-        throw new Error(payload?.error || 'Não foi possível carregar sua assinatura.');
+  useEffect(() => {
+    let current: AbortController | undefined;
+    async function fetchStatus() {
+      current?.abort();
+      const controller = new AbortController();
+      current = controller;
+      try {
+        const response = await fetch('/api/assinatura/status', {
+          cache: 'no-store', signal: controller.signal, headers: { Accept: 'application/json' },
+        });
+        const payload = await response.json().catch(() => null);
+        if (controller.signal.aborted) return;
+        if (!response.ok || !payload?.subscription) {
+          throw new Error(payload?.error || 'Não foi possível carregar sua assinatura.');
+        }
+        setStatus(payload as SubscriptionStatusPayload);
+        setError('');
+      } catch (caught) {
+        if (!controller.signal.aborted) {
+          setError(caught instanceof Error ? caught.message : 'Não foi possível carregar sua assinatura.');
+        }
+      } finally {
+        if (!controller.signal.aborted) setLoadingStatus(false);
       }
-
-      setStatus(payload as SubscriptionStatusPayload);
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Não foi possível carregar sua assinatura.');
-    } finally {
-      setLoadingStatus(false);
     }
-  }, []);
 
-  useEffect(() => {
     void fetchStatus();
-  }, [fetchStatus]);
-
-  useEffect(() => {
-    if (subscriptionState === 'success') {
-      const timer = window.setTimeout(() => {
-        void fetchStatus();
-      }, 2500);
-
-      return () => window.clearTimeout(timer);
-    }
-
-    return undefined;
-  }, [fetchStatus, subscriptionState]);
+    const timer = subscriptionState === 'success' ? window.setTimeout(() => {
+      setLoadingStatus(true);
+      void fetchStatus();
+    }, 2500) : undefined;
+    return () => {
+      window.clearTimeout(timer);
+      current?.abort();
+    };
+  }, [subscriptionState]);
 
   const subscription = status.subscription;
   const hasStripeCustomer = Boolean(subscription.stripeCustomerId);
@@ -270,7 +268,7 @@ export default function PlanosPageClient() {
       <section className="border-b border-[var(--border)] bg-[var(--bg)]">
         <div className="container grid min-h-[calc(100dvh-4rem)] items-center gap-12 py-16 lg:grid-cols-[1fr_0.9fr] lg:py-24">
           <div className="max-w-3xl">
-            <span className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-xs font-semibold uppercase tracking-wider text-[var(--brand)]">
+            <span className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-xs font-semibold uppercase tracking-wider text-(--brand-text)">
               <SparkIcon />
               AprovIA Max
             </span>
@@ -326,7 +324,7 @@ export default function PlanosPageClient() {
             <div className="rounded-[2rem] border border-[var(--border)] bg-[var(--surface)] p-5 shadow-2xl">
               <div className="flex items-center justify-between border-b border-[var(--border)] pb-5">
                 <AprovIALogo size="md" />
-                <span className="rounded-full bg-[var(--brand-soft)] px-3 py-1 text-xs font-semibold text-[var(--brand)]">
+                <span className="rounded-full bg-[var(--brand-soft)] px-3 py-1 text-xs font-semibold text-(--brand-text)">
                   {MAX_PLAN_NAME}
                 </span>
               </div>
@@ -392,7 +390,7 @@ export default function PlanosPageClient() {
 
             <article className="rounded-[1.5rem] border border-[var(--brand)]/40 bg-[var(--surface)] p-6 shadow-xl md:p-8">
               <div className="flex items-center justify-between gap-4">
-                <p className="text-sm font-semibold text-[var(--brand)]">{MAX_PLAN_MARKETING.name}</p>
+                <p className="text-sm font-semibold text-(--brand-text)">{MAX_PLAN_MARKETING.name}</p>
                 <span className="rounded-full bg-[var(--brand)] px-3 py-1 text-xs font-semibold text-white">
                   Mais escolhido
                 </span>
@@ -458,7 +456,7 @@ export default function PlanosPageClient() {
               >
                 <span className="font-medium text-[var(--text)]">{row.feature}</span>
                 <span className="text-[var(--text-2)]">{row.free}</span>
-                <span className="font-semibold text-[var(--brand)]">{row.max}</span>
+                <span className="font-semibold text-(--brand-text)">{row.max}</span>
               </div>
             ))}
           </div>

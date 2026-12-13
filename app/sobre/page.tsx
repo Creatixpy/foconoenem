@@ -48,7 +48,7 @@ export default function SobrePage() {
       <section className="relative overflow-hidden border-b border-border py-20 md:py-28">
         <div className="absolute inset-0 bg-gradient-to-b from-primary/5 to-transparent" aria-hidden="true" />
         <div className="relative mx-auto max-w-4xl px-4 text-center">
-          <span className="inline-block rounded-full bg-brand-soft px-3 py-1 text-xs font-medium text-brand">
+          <span className="inline-block rounded-full bg-brand-soft px-3 py-1 text-xs font-medium text-(--brand-text)">
             Sobre a AprovIA
           </span>
           <h1 className="mt-6 text-4xl font-bold tracking-tight text-text md:text-5xl">
@@ -106,13 +106,13 @@ export default function SobrePage() {
             Dúvidas sobre funcionamento, conta, privacidade ou uso do serviço podem ser enviadas pelos canais públicos da plataforma.
           </p>
           <div className="mt-6 flex flex-wrap items-center justify-center gap-4">
-            <a href="mailto:creatixpy@gmail.com" className="text-sm font-medium text-brand hover:text-brand-hover">
+            <a href="mailto:creatixpy@gmail.com" className="text-sm font-medium text-(--brand-text) hover:text-(--brand-text-hover)">
               creatixpy@gmail.com
             </a>
-            <Link href="/privacidade" className="text-sm font-medium text-brand hover:text-brand-hover">
+            <Link href="/privacidade" className="text-sm font-medium text-(--brand-text) hover:text-(--brand-text-hover)">
               Política de Privacidade
             </Link>
-            <Link href="/termos" className="text-sm font-medium text-brand hover:text-brand-hover">
+            <Link href="/termos" className="text-sm font-medium text-(--brand-text) hover:text-(--brand-text-hover)">
               Termos de Uso
             </Link>
           </div>

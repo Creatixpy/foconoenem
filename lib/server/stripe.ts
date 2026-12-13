@@ -15,7 +15,7 @@ export function getStripe() {
   }
 
   stripeClient = new Stripe(secretKey, {
-    apiVersion: '2026-03-25.dahlia',
+    apiVersion: '2026-11-18.endive',
   });
 
   return stripeClient;
