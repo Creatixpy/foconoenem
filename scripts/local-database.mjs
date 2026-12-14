@@ -5,7 +5,8 @@ import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-const testing = process.argv[2] === '--test';
+const benchmarking = process.argv[2] === '--benchmark';
+const testing = benchmarking || process.argv[2] === '--test';
 const id = testing ? `aprovia-test-${randomUUID().slice(0, 18)}` : 'aprovia-dev';
 const workdir = testing ? mkdtempSync(join(tmpdir(), 'aprovia-')) : resolve('.local', id);
 const project = join(workdir, 'supabase');
@@ -13,10 +14,13 @@ const migrations = join(project, 'migrations');
 const binding = 'com.docker.network.bridge.host_binding_ipv4';
 const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8' }).trim();
 
+const exclusions = 'studio,imgproxy,logflare,edge-runtime,vector,realtime,storage-api,postgres-meta,supavisor';
+const localEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('SUPABASE_')));
+
 function supabase(...args) {
   execFileSync('supabase', [...args, '--workdir', workdir], {
-    stdio: ['ignore', 'ignore', 'inherit'],
-    env: Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('SUPABASE_'))),
+    stdio: ['ignore', args[0] === 'db' ? 'inherit' : 'ignore', 'inherit'],
+    env: localEnv,
   });
 }
 
@@ -29,6 +33,7 @@ function copyMigrations(source) {
 try {
   mkdirSync(migrations, { recursive: true });
   writeFileSync(join(project, 'config.toml'), `project_id = "${id}"
+${benchmarking ? '[api]\nport = 54331\n[local_smtp]\nport = 54334' : ''}
 [db]
 major_version = 17
 port = ${testing ? 54332 : 54322}
@@ -40,7 +45,7 @@ additional_redirect_urls = ["http://localhost:3000/**", "http://127.0.0.1:3000/*
 `);
   copyMigrations('supabase/development');
   copyMigrations('supabase/migrations');
-  if (testing) copyMigrations('tests/database');
+  if (testing && !benchmarking) copyMigrations('tests/database');
 
   // The CLI publishes ports through Docker. Bind them to loopback only.
   if (!docker('network', 'ls', '--format', '{{.Name}}').split('\n').includes(id)) {
@@ -50,12 +55,30 @@ additional_redirect_urls = ["http://localhost:3000/**", "http://127.0.0.1:3000/*
     throw new Error('Local database requires a loopback Docker network.');
   }
 
-  if (testing) {
+  if (benchmarking) {
+    supabase('start', '--network-id', id, '-x', exclusions);
+    const status = JSON.parse(execFileSync('supabase', ['status', '--workdir', workdir, '-o', 'json'], {
+      encoding: 'utf8', env: localEnv,
+    }));
+    if (status.API_URL !== 'http://127.0.0.1:54331' || !status.SERVICE_ROLE_KEY || !status.ANON_KEY) {
+      throw new Error('Missing disposable benchmark stack.');
+    }
+    execFileSync('vitest', ['run', 'tests/benchmark/quiz.test.ts', '--disableConsoleIntercept'], {
+      stdio: 'inherit',
+      env: {
+        ...localEnv,
+        QUIZ_CREATION_PAUSED: 'false',
+        SUPABASE_URL: status.API_URL,
+        SUPABASE_SERVICE_ROLE_KEY: status.SERVICE_ROLE_KEY,
+        SUPABASE_ANON_KEY: status.ANON_KEY,
+      },
+    });
+  } else if (testing) {
     supabase('db', 'start', '--network-id', id);
     supabase('db', 'query', '--file', resolve('tests/database/verify.sql'));
     console.log('Database initialization and upgrade checks passed.');
   } else {
-    supabase('start', '--network-id', id, '-x', 'studio,imgproxy,logflare,edge-runtime,vector,realtime,storage-api,postgres-meta,supavisor');
+    supabase('start', '--network-id', id, '-x', exclusions);
     supabase('migration', 'up');
     console.log(`Local credentials: npx supabase status --workdir .local/${id}`);
   }

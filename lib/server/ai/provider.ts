@@ -13,6 +13,7 @@ export type AiExecutorMessage = {
 
 export type AiCompletionRequest = {
   label: string;
+  signal?: AbortSignal;
   messages: AiExecutorMessage[];
   temperature: number;
   maxTokens: number;
@@ -44,6 +45,8 @@ function createGroqRuntime(
     subscription,
     signal,
     async complete(request) {
+      const cancellation = request.signal && signal && signal !== request.signal
+        ? AbortSignal.any([signal, request.signal]) : request.signal ?? signal;
       const { result, provider } = await withGroqRetry(request.label, async (currentProvider) => {
         const response = await currentProvider.client.chat.completions.create(
           {
@@ -55,16 +58,16 @@ function createGroqRuntime(
             stream: false,
             ...(request.expectJson ? { response_format: { type: 'json_object' as const } } : {}),
           },
-          { signal }
+          { signal: cancellation }
         );
 
         return { content: completionText(response), model: currentProvider.model };
       }, {
-        signal,
+        signal: cancellation,
         maxAttempts: request.maxAttempts,
         providerOffset: request.providerOffset,
       }).catch((error: unknown) => {
-        signal?.throwIfAborted();
+        cancellation?.throwIfAborted();
         // Never persist SDK messages or generated content in submission errors.
         if (isRetryableGroqError(error)) throw new TransientAiError('Falha temporária na resposta da IA.');
         throw new Error('Serviço de IA indisponível.');

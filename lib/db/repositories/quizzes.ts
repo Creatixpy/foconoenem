@@ -2,11 +2,9 @@ import 'server-only';
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
-  DISCIPLINES,
-  QUIZ_ALTERNATIVE_IDS,
+  quizSourceSchema,
   generatedQuestionSchema,
   storedQuestionSchema,
-  normalizeText,
   type CanonicalQuestion,
   type Discipline,
   type QuizResult,
@@ -35,7 +33,7 @@ function mapRpcError(error: { code?: string; message: string }): QuizRepositoryE
         ? 'expired'
         : error.code === 'P0004' || error.code === '22023'
           ? 'invalid'
-          : error.code === 'P0005' || error.code === '23505'
+          : error.code === 'P0005'
             ? 'conflict'
             : 'database';
 
@@ -61,125 +59,111 @@ function normalizeQuestionRow(row: GeneratedQuestionRow, allowLegacy = false): C
     throw new QuizRepositoryError('database', 'O catálogo contém uma questão inválida.');
   }
 
-  return {
-    ...parsed.data,
-    id: row.id,
-    discipline: parsed.data.discipline,
-  };
+  const provenance = row.provenance && typeof row.provenance === 'object'
+    && !Array.isArray(row.provenance) ? row.provenance : {};
+  const source = quizSourceSchema.safeParse({
+    type: row.source_type,
+    ...(row.source_type === 'authentic' && { year: provenance.year, credit: provenance.credit }),
+    ...(row.source_type === 'original' && provenance.visual !== undefined && { visual: provenance.visual }),
+  });
+  if (!source.success) throw new QuizRepositoryError('database', 'A origem da questão é inválida.');
+  return { ...parsed.data, id: row.id, discipline: parsed.data.discipline, source: source.data };
 }
 
-export function getQuestionSignature(
-  question: Pick<CanonicalQuestion, 'discipline' | 'text' | 'alternatives'>
-): string {
-  const alternatives = question.alternatives
-    .map((alternative) => `${alternative.id}:${normalizeText(alternative.text)}:${alternative.isCorrect}`)
-    .join('|');
-  return `${normalizeText(question.discipline)}::${normalizeText(question.text)}::${alternatives}`;
-}
+export type CatalogQuestion = CanonicalQuestion & { recentlySeen: boolean };
+export type AiDraft = Omit<CanonicalQuestion, 'id' | 'source'> & { provider: string; model: string };
+export type QuizSelection = CatalogQuestion | AiDraft;
+export type QuizAttempt = { id: string; expiresAt: string; questions: CanonicalQuestion[] };
 
-export async function getBalancedQuestions(
+export async function getQuizCatalogQuestions(
   client: SupabaseClient<Database>,
   disciplines: Discipline[],
-  limitPerDiscipline = 30
-): Promise<Record<Discipline, CanonicalQuestion[]>> {
-  const grouped = Object.fromEntries(
-    DISCIPLINES.map((discipline) => [discipline, [] as CanonicalQuestion[]])
-  ) as Record<Discipline, CanonicalQuestion[]>;
+  userId: string,
+  parent?: AbortSignal,
+): Promise<CatalogQuestion[]> {
+  const rows = await runQuery((signal) => client
+    .rpc('get_quiz_catalog_questions', { p_disciplines: disciplines, p_user_id: userId })
+    .abortSignal(signal), 'default', parent);
 
-  if (disciplines.length === 0) return grouped;
-
-  const rows = await runQuery((signal) =>
-    client
-      .rpc('get_balanced_questions_by_alternative_count', {
-        p_disciplines: disciplines,
-        p_alternative_count: QUIZ_ALTERNATIVE_IDS.length,
-        p_limit_per_discipline: limitPerDiscipline,
-      })
-      .abortSignal(signal)
-  );
-
-  for (const row of rows ?? []) {
-    const question = normalizeQuestionRow(row);
-    if (question.discipline in grouped) grouped[question.discipline].push(question);
+  const candidates: CatalogQuestion[] = [];
+  for (const { question, recently_seen } of rows ?? []) {
+    try {
+      candidates.push({ ...normalizeQuestionRow(question), recentlySeen: recently_seen });
+    } catch (error) {
+      if (!(error instanceof QuizRepositoryError)) throw error;
+      // Legacy rows may not satisfy today's plain-text or choice-order rules.
+    }
   }
-
-  return grouped;
+  const invalid = (rows?.length ?? 0) - candidates.length;
+  if (invalid) console.warn('quiz.invalid_catalog_items', { invalid });
+  return candidates;
 }
 
-export async function upsertGeneratedQuestions(
+async function readIssuedQuestions(
   client: SupabaseClient<Database>,
-  questions: CanonicalQuestion[]
-): Promise<CanonicalQuestion[]> {
-  const outcomes = await Promise.allSettled(
-    questions.map(async ({ id: _id, ...question }) => {
-      const data = await runQuery((signal) =>
-        client
-          .rpc('upsert_generated_question', { p_question: question as unknown as Json })
-          .abortSignal(signal)
-      ).catch(rethrowRpcError);
-      if (!data) throw new QuizRepositoryError('database', 'A questão não foi persistida.');
-      return normalizeQuestionRow(data);
-    })
-  );
+  attempt: { id: string; expires_at: string },
+  parent?: AbortSignal,
+): Promise<QuizAttempt> {
+  const links = await runQuery((signal) => client
+    .from('quiz_attempt_questions')
+    .select('position, generated_questions(*)')
+    .eq('attempt_id', attempt.id)
+    .order('position', { ascending: true })
+    .abortSignal(signal), 'fast', parent);
 
-  return outcomes.map((outcome) => {
-    if (outcome.status === 'rejected') throw outcome.reason;
-    return outcome.value;
+  const questions = (links ?? []).map((link, index) => {
+    const row = link.generated_questions;
+    if (!row || Array.isArray(row) || link.position !== index) {
+      throw new QuizRepositoryError('database', 'A tentativa contém uma referência inválida.');
+    }
+    return normalizeQuestionRow(row, true);
   });
+  if (!questions.length) throw new QuizRepositoryError('database', 'A tentativa não contém questões.');
+  return { id: attempt.id, expiresAt: attempt.expires_at, questions };
 }
 
 export async function getAttemptByRequestId(
   client: SupabaseClient<Database>,
   userId: string,
-  requestId: string
-): Promise<{ id: string; expiresAt: string; questions: CanonicalQuestion[] } | null> {
+  requestId: string,
+  parent?: AbortSignal,
+): Promise<QuizAttempt | null> {
   const attempt = await runQuery((signal) => client
     .from('quiz_attempts')
     .select('id, expires_at')
     .eq('user_id', userId)
     .eq('request_id', requestId)
     .abortSignal(signal)
-    .maybeSingle(), 'fast');
+    .maybeSingle(), 'fast', parent);
 
-  if (!attempt) return null;
-
-  const links = await runQuery((signal) => client
-    .from('quiz_attempt_questions')
-    .select('position, generated_questions(*)')
-    .eq('attempt_id', attempt.id)
-    .order('position', { ascending: true })
-    .abortSignal(signal), 'fast');
-
-  const questions = (links ?? []).map((link) => {
-    const row = link.generated_questions;
-    if (!row || Array.isArray(row)) {
-      throw new QuizRepositoryError('database', 'A tentativa contém uma referência inválida.');
-    }
-    return normalizeQuestionRow(row, true);
-  });
-
-  return { id: attempt.id, expiresAt: attempt.expires_at, questions };
+  return attempt ? readIssuedQuestions(client, attempt, parent) : null;
 }
 
 export async function createQuizAttempt(
   client: SupabaseClient<Database>,
-  input: { userId: string; requestId: string; questions: CanonicalQuestion[] }
-) {
-  const data = await runQuery((signal) => client
-    .rpc('create_quiz_attempt', {
+  input: { userId: string; requestId: string; disciplines: Discipline[]; questions: QuizSelection[] },
+  parent?: AbortSignal,
+): Promise<QuizAttempt> {
+  const attempt = await runQuery((signal) => client
+    .rpc('issue_quiz_attempt', {
       p_user_id: input.userId,
       p_request_id: input.requestId,
-      p_question_ids: input.questions.map((question) => question.id),
+      p_disciplines: input.disciplines,
+      p_items: input.questions.map((question) => 'id' in question ? question.id : question),
     })
-    .abortSignal(signal)
+    .abortSignal(signal), 'extended', parent
   ).catch(rethrowRpcError);
-  if (!data) throw new QuizRepositoryError('database', 'A tentativa não foi criada.');
-  return data;
+  if (!attempt || attempt.user_id !== input.userId || attempt.request_id !== input.requestId) {
+    throw new QuizRepositoryError('database', 'A tentativa não foi criada.');
+  }
+  // A concurrent request may have won with a different draw or order.
+  return readIssuedQuestions(client, attempt, parent);
 }
 
 export async function submitQuizAttempt(
   client: SupabaseClient<Database>,
-  input: { attemptId: string; userId: string; selectedAnswers: Record<string, string> }
+  input: { attemptId: string; userId: string; selectedAnswers: Record<string, string> },
+  parent?: AbortSignal,
 ): Promise<QuizResult> {
   const data = await runQuery((signal) => client
     .rpc('submit_quiz_attempt', {
@@ -187,7 +171,7 @@ export async function submitQuizAttempt(
       p_user_id: input.userId,
       p_selected_answers: input.selectedAnswers as Json,
     })
-    .abortSignal(signal)
+    .abortSignal(signal), 'default', parent
   ).catch(rethrowRpcError);
   if (!data) throw new QuizRepositoryError('database', 'O resultado não foi persistido.');
   try {

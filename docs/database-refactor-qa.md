@@ -63,10 +63,11 @@ observadas as barreiras de autenticação. Para identificar uma publicação, co
 o SHA e o ambiente de destino além do estado `READY`.
 
 A verificação não cobriu login real, escritas autenticadas nem chamadas reais
+a Groq, Gemini ou Stripe.
 
 ## Contexto atual
 
 Este registro preserva os resultados da revisão original. A inicialização atual usa
 `npm run test:database`, que também verifica os pré-requisitos locais e a base
-legada representativa. Os números e versões acima não são resultados desta execução.
-a Groq, Gemini ou Stripe.
+legada representativa. Para os simulados atuais, consulte o
+[guia do catálogo](questoes.md). Os números e versões acima são históricos.

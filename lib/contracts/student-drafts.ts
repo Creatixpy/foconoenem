@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { generatedThemeResponseSchema } from './essay';
-import { disciplineSchema, quizAttemptResponseSchema, submitQuizSchema } from './quiz';
+import { DISCIPLINES, disciplineSchema, quizAttemptResponseSchema, submitQuizSchema } from './quiz';
 
 export const essayDraftSchema = z.strictObject({
   themeMode: z.enum(['generated', 'manual']),
@@ -25,7 +25,7 @@ export function essaySubmissionInput(draft: EssayDraft) {
 }
 
 export const quizDraftSchema = z.strictObject({
-  disciplines: z.array(disciplineSchema).max(5),
+  disciplines: z.array(disciplineSchema).max(DISCIPLINES.length),
   requestId: z.uuid().nullable(),
   attempt: quizAttemptResponseSchema.nullable(),
   currentIndex: z.number().int().nonnegative(),

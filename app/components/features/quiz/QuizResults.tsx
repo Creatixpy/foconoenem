@@ -2,7 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import type { QuizResult } from '@/lib/contracts/quiz';
+import { quizSourceLabel, type QuizResult } from '@/lib/contracts/quiz';
+import QuizCredit from './QuizCredit';
+import QuizVisual from './QuizVisual';
 
 type QuizResultsProps = { result: QuizResult; onNewQuiz: () => void };
 
@@ -15,6 +17,7 @@ function scoreLabel(score: number) {
 
 export default function QuizResults({ result, onNewQuiz }: QuizResultsProps) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [filter, setFilter] = useState('all');
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => { headingRef.current?.focus(); }, []);
   const performance = useMemo(() => {
@@ -37,7 +40,7 @@ export default function QuizResults({ result, onNewQuiz }: QuizResultsProps) {
           {result.correctAnswers} de {result.totalQuestions} questões corretas
         </p>
         <p className="mt-1 text-sm text-[var(--text-3)]">
-          {scoreLabel(result.score)} · {result.unansweredQuestions} não respondida(s)
+          {scoreLabel(result.score)} · Erros: {result.wrongAnswers} · Em branco: {result.unansweredQuestions}
         </p>
       </section>
 
@@ -54,8 +57,19 @@ export default function QuizResults({ result, onNewQuiz }: QuizResultsProps) {
 
       <section>
         <h2 className="mb-4 text-sm font-bold text-[var(--text)]">Revisão das questões</h2>
+        <label className="mb-4 flex flex-wrap items-center gap-3 text-sm text-[var(--text-2)]">
+          Mostrar
+          <select value={filter} onChange={(event) => setFilter(event.target.value)}
+            className="min-h-11 rounded-lg border border-[var(--border-hover)] bg-[var(--surface)] px-3 text-[var(--text)]">
+            <option value="all">Todas ({result.totalQuestions})</option>
+            <option value="wrong" disabled={!result.wrongAnswers}>Incorretas ({result.wrongAnswers})</option>
+            <option value="blank" disabled={!result.unansweredQuestions}>Em branco ({result.unansweredQuestions})</option>
+          </select>
+        </label>
         <div className="space-y-3">
           {result.questions.map((question, index) => {
+            if (filter === 'blank' && question.selectedAlternativeId !== null) return null;
+            if (filter === 'wrong' && (question.isCorrect || question.selectedAlternativeId === null)) return null;
             const isExpanded = expanded[question.id] ?? false;
             const selected = question.alternatives.find(
               (alternative) => alternative.id === question.selectedAlternativeId
@@ -73,15 +87,21 @@ export default function QuizResults({ result, onNewQuiz }: QuizResultsProps) {
                   aria-expanded={isExpanded}
                 >
                   <span role="img" aria-label={question.selectedAlternativeId === null ? 'Não respondida' : question.isCorrect ? 'Correta' : 'Incorreta'} className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold text-[var(--bg)] ${question.isCorrect ? 'bg-[var(--ai)]' : 'bg-[var(--danger)]'}`}>
-                    {question.isCorrect ? '✓' : '✗'}
+                    {question.selectedAlternativeId === null ? '–' : question.isCorrect ? '✓' : '✗'}
                   </span>
-                  <span className="flex-1 text-sm font-medium text-[var(--text)]">Questão {index + 1} · {question.discipline}</span>
+                  <span className="min-w-0 flex-1 text-sm wrap-anywhere font-medium text-[var(--text)]">Questão {index + 1} · {question.discipline} · {quizSourceLabel(question.source)}</span>
                   <span className="text-xs text-[var(--text-3)]">{isExpanded ? 'Fechar' : 'Revisar'}</span>
                 </button>
 
                 {isExpanded && (
-                  <div className="space-y-3 border-t border-[var(--border)]/30 px-4 pb-4 pt-3 text-sm">
-                    <p className="whitespace-pre-line leading-relaxed text-[var(--text-2)]">{question.text}</p>
+                  <div className="space-y-3 wrap-anywhere border-t border-[var(--border)]/30 px-4 pb-4 pt-3 text-sm">
+                    <p className="whitespace-pre-wrap leading-relaxed text-[var(--text-2)]">{question.text}</p>
+                    {question.source?.type === 'original' && question.source.visual && (
+                      <QuizVisual visual={question.source.visual} />
+                    )}
+                    {question.source?.type === 'authentic' && (
+                      <p className="text-xs text-[var(--text-3)]"><QuizCredit credit={question.source.credit} /></p>
+                    )}
                     <p className="rounded-lg bg-[var(--surface)] p-3 text-[var(--text-2)]">
                       <span className="block text-xs text-[var(--text-3)]">Sua resposta</span>
                       {selected ? `${selected.id}) ${selected.text}` : 'Não respondida'}
@@ -93,8 +113,8 @@ export default function QuizResults({ result, onNewQuiz }: QuizResultsProps) {
                       </p>
                     )}
                     <p className="rounded-lg bg-[var(--surface)] p-3 leading-relaxed text-[var(--text-2)]">
-                      <span className="mb-1 block text-xs font-semibold text-[var(--text)]">Explicação</span>
-                      {question.explanation}
+                      <span className="mb-1 block text-xs font-semibold text-[var(--text)]">Explicação da AprovIA</span>
+                      <span className="whitespace-pre-wrap">{question.explanation}</span>
                     </p>
                   </div>
                 )}

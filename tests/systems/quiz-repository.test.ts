@@ -2,7 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 import { describe, expect, it, vi } from 'vitest';
 import type { CanonicalQuestion } from '../../lib/contracts/quiz';
 import { DB_TIMEOUTS } from '../../lib/db/query';
-import { getAttemptByRequestId, getBalancedQuestions, upsertGeneratedQuestions } from '../../lib/db/repositories/quizzes';
+import { getAttemptByRequestId, getQuizCatalogQuestions, createQuizAttempt } from '../../lib/db/repositories/quizzes';
 import type { Database } from '../../types/supabase';
 
 vi.mock('server-only', () => ({}));
@@ -30,21 +30,33 @@ describe('persistência concorrente de questões', () => {
   it('seleciona o catálogo de cinco alternativas sem alterar a RPC dos clientes antigos', async () => {
     const stored = question(1);
     const fetcher = vi.fn<typeof fetch>(async () => Response.json([{
-      ...stored, content: stored.text, topic: null, difficulty: null,
+      question: { ...stored, content: stored.text, topic: null, difficulty: null, source_type: 'ai' }, recently_seen: true,
     }]));
-    const result = await getBalancedQuestions(clientWith(fetcher), ['Matemática']);
-    expect(String(fetcher.mock.calls[0][0])).toContain('/rpc/get_balanced_questions_by_alternative_count');
+    const result = await getQuizCatalogQuestions(clientWith(fetcher), ['Matemática'], 'owner');
+    expect(String(fetcher.mock.calls[0][0])).toContain('/rpc/get_quiz_catalog_questions');
     expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toEqual({
-      p_disciplines: ['Matemática'], p_alternative_count: 5, p_limit_per_discipline: 30,
+      p_disciplines: ['Matemática'], p_user_id: 'owner',
     });
-    expect(result.Matemática[0].alternatives).toHaveLength(5);
+    expect(result[0].recentlySeen).toBe(true);
+    expect(result[0].alternatives).toHaveLength(5);
+  });
+
+  it('isola uma questão antiga incompatível sem descartar o restante da seleção', async () => {
+    const row = { ...question(1), content: question(1).text, source_type: 'ai' };
+    const fetcher = vi.fn<typeof fetch>(async () => Response.json([
+      { question: { ...row, alternatives: row.alternatives.slice(1) }, recently_seen: true },
+      { question: row, recently_seen: false },
+    ]));
+    const result = await getQuizCatalogQuestions(clientWith(fetcher), ['Matemática'], 'owner');
+    expect(result).toHaveLength(1);
+    expect(result[0].id).toBe(row.id);
   });
 
   it('recupera uma tentativa emitida com quatro alternativas e os mesmos IDs', async () => {
     const stored = { ...question(1), alternatives: question(1).alternatives.slice(0, 4) };
     const attemptId = '01928cf9-4aca-4037-8ba0-673edc94be50';
     const fetcher = vi.fn<typeof fetch>(async (input) => String(input).includes('/quiz_attempt_questions')
-      ? Response.json([{ position: 0, generated_questions: { ...stored, content: stored.text } }])
+      ? Response.json([{ position: 0, generated_questions: { ...stored, content: stored.text, source_type: 'ai' } }])
       : Response.json({ id: attemptId, expires_at: '2026-11-01T00:00:00Z' }));
     const result = await getAttemptByRequestId(clientWith(fetcher), 'qa-user', 'qa-request');
     expect(result?.id).toBe(attemptId);
@@ -52,33 +64,36 @@ describe('persistência concorrente de questões', () => {
     expect(result?.questions[0].alternatives).toHaveLength(4);
   });
 
-  it('aguarda todos os writes iniciados e preserva o primeiro erro da ordem de entrada', async () => {
-    let releaseSecond!: (response: Response) => void;
-    let settled = false;
-    const secondResponse = new Promise<Response>((resolve) => { releaseSecond = resolve; });
-    const payloads: Array<{ p_question: Omit<CanonicalQuestion, 'id'> }> = [];
-    const fetcher = vi.fn<typeof fetch>(async (_input, init) => {
-      payloads.push(JSON.parse(String(init?.body)));
-      return payloads.length === 1
-        ? Response.json({ code: '22023', message: 'invalid_first_question' }, { status: 400 })
-        : secondResponse;
+  it('envia um único lote e usa as questões persistidas por uma criação concorrente', async () => {
+    const stored = question(1);
+    const { id: _id, ...draft } = question(2);
+    const ai = { ...draft, model: 'local', provider: 'primary' };
+    const fetcher = vi.fn<typeof fetch>(async (input) => String(input).includes('/quiz_attempt_questions')
+      ? Response.json([{ position: 0, generated_questions: {
+        ...stored, content: stored.text, source_type: 'authentic',
+        provenance: { year: 2024, credit: 'Teste', answer: 'B', rights: 'private' },
+      } }])
+      : Response.json({ id: 'attempt', user_id: 'owner', request_id: 'request', expires_at: '2026-11-01T00:00:00Z' }));
+    const result = await createQuizAttempt(clientWith(fetcher), {
+      userId: 'owner', requestId: 'request', disciplines: ['Matemática'],
+      questions: [{ ...question(3), recentlySeen: false }, ai],
     });
-    const questions = [question(1), question(2)];
-    const result = upsertGeneratedQuestions(clientWith(fetcher), questions).catch((error: unknown) => {
-      settled = true;
-      return error;
+    expect(String(fetcher.mock.calls[0][0])).toContain('/rpc/issue_quiz_attempt');
+    expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toEqual({
+      p_user_id: 'owner', p_request_id: 'request', p_disciplines: ['Matemática'], p_items: [question(3).id, ai],
     });
+    expect(result.questions[0].id).toBe(stored.id);
+    expect(result.questions[0].source).toEqual({ type: 'authentic', year: 2024, credit: 'Teste' });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
 
-    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(settled).toBe(false);
-    expect(payloads.map(({ p_question }) => p_question.text)).toEqual(questions.map((item) => item.text));
-    expect(payloads.every(({ p_question }) => !('id' in p_question))).toBe(true);
-
-    releaseSecond(Response.json({ code: '23505', message: 'conflict_second_question' }, { status: 409 }));
-    await expect(result).resolves.toMatchObject({
-      name: 'QuizRepositoryError', kind: 'invalid', message: 'invalid_first_question',
-    });
+  it('não repete gravações em caso de falha ou questão inválida', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () =>
+      Response.json({ code: '22023', message: 'duplicate_generated_question' }, { status: 400 }));
+    await expect(createQuizAttempt(clientWith(fetcher), {
+      userId: 'owner', requestId: 'request', disciplines: ['Matemática'], questions: [],
+    })).rejects.toMatchObject({ kind: 'invalid' });
+    expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
   it('usa oito segundos para a preparação do catálogo, reservando quatro para recuperação', async () => {
@@ -89,7 +104,7 @@ describe('persistência concorrente de questões', () => {
         requestSignal = init?.signal ?? undefined;
         requestSignal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
       }));
-      const result = getBalancedQuestions(client, ['Matemática']).catch((error: unknown) => error);
+      const result = getQuizCatalogQuestions(client, ['Matemática'], 'owner').catch((error: unknown) => error);
 
       await vi.advanceTimersByTimeAsync(DB_TIMEOUTS.fast);
       expect(requestSignal?.aborted).toBe(false);

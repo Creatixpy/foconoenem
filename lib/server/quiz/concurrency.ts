@@ -3,22 +3,24 @@ import 'server-only';
 export async function mapWithConcurrency<T, TResult>(
   items: readonly T[],
   concurrency: number,
-  mapper: (item: T) => Promise<TResult>
+  mapper: (item: T, signal: AbortSignal) => Promise<TResult>
 ): Promise<TResult[]> {
   const results = new Array<TResult>(items.length);
   let nextIndex = 0;
-  let failed = false;
+  const stop = new AbortController();
   let failure: unknown;
 
   async function worker() {
-    while (!failed && nextIndex < items.length) {
+    while (!stop.signal.aborted && nextIndex < items.length) {
       const index = nextIndex;
       nextIndex += 1;
       try {
-        results[index] = await mapper(items[index]);
+        results[index] = await mapper(items[index], stop.signal);
       } catch (error) {
-        if (!failed) failure = error;
-        failed = true;
+        if (!stop.signal.aborted) {
+          failure = error;
+          stop.abort(error);
+        }
       }
     }
   }
@@ -28,6 +30,6 @@ export async function mapWithConcurrency<T, TResult>(
   await Promise.all(
     Array.from({ length: Math.min(Math.max(1, concurrency), items.length) }, () => worker())
   );
-  if (failed) throw failure;
+  if (stop.signal.aborted) throw failure;
   return results;
 }

@@ -430,7 +430,7 @@ function SubscriptionCard({
           <div>
             <h2 className="text-xl font-semibold text-[var(--text)]">{MAX_PLAN_NAME}</h2>
             <p className="mt-1 text-sm text-[var(--text-3)]">
-              Temas e textos de apoio sob demanda, além de simulados com mais questões inéditas.
+              Temas e textos de apoio sob demanda e prioridade para exercícios novos de IA nos simulados.
             </p>
           </div>
           <div className="grid gap-2 text-sm text-[var(--text-2)] sm:grid-cols-2">
@@ -725,7 +725,7 @@ function QuestionsTab({ stats, quizzes }: { stats: UserStatistics | null; quizze
       {/* Summary cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 text-center">
-          <p className="text-xs font-medium text-[var(--text-3)] uppercase tracking-wider mb-1">Total de questões</p>
+          <p className="text-xs font-medium text-[var(--text-3)] uppercase tracking-wider mb-1">Questões respondidas</p>
           <p className="text-2xl font-bold text-[var(--text)]">{stats.total_questoes_respondidas}</p>
         </div>
         <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 text-center">

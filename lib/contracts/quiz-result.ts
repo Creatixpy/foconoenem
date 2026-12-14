@@ -1,4 +1,4 @@
-import { storedQuestionSchema, type QuizResult } from './quiz';
+import { quizSourceSchema, storedQuestionSchema, type QuizResult } from './quiz';
 
 type PersistedQuizResult = {
   id: string;
@@ -57,8 +57,16 @@ export function parseQuizResult(row: PersistedQuizResult): QuizResult {
     const correct = parsed.data.alternatives.find((alternative) => alternative.isCorrect);
     if (!correct) throw new QuizResultMappingError('A revisão não contém gabarito.');
 
+    const source = quizSourceSchema.safeParse({
+      type: candidate.sourceType ?? 'ai',
+      ...(candidate.sourceType === 'authentic' && { year: candidate.sourceYear, credit: candidate.sourceCredit }),
+      ...(candidate.sourceVisual != null && { visual: candidate.sourceVisual }),
+    });
+    if (!source.success) throw new QuizResultMappingError('A revisão contém uma origem inválida.');
+
     return {
       ...parsed.data,
+      source: source.data,
       id: candidate.id,
       discipline: parsed.data.discipline,
       selectedAlternativeId: answer.selected,

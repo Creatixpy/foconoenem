@@ -110,12 +110,14 @@ export function useQuizWorkflow(userId: string, initialHours: OperatingHoursInfo
   };
 
   const selectAnswer = (questionId: string, alternativeId: string) => {
+    if (draft.submission || draft.expired || submitting) return;
+    setConfirmIncomplete(false);
     updateDraft((current) => ({ ...current, selectedAnswers: { ...current.selectedAnswers, [questionId]: alternativeId } }));
   };
 
   return {
     draft, ready, operatingHours, canStart, loading, submitting, result, error,
-    secondsToRetry, confirmIncomplete, questions, answered, missing,
+    secondsToRetry, confirmIncomplete, questions, missing,
     storageWarning: status === 'unavailable' || status === 'invalid' || status === 'stopped',
     toggleDiscipline, startQuiz, finishQuiz, reset, moveTo, next, selectAnswer,
   };

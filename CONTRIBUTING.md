@@ -16,6 +16,7 @@ especially for authorization and persistence.
 | --- | --- |
 | Documentation only | Check Markdown, links, anchors, paths and commands. Run `git diff --check` and inspect ignored documents directly. |
 | Application behavior | Run focused tests and exercise the affected flow. For nontrivial essay, quiz or OCR changes, run `npm run test:systems`, `npm run lint`, `npm run build` and the relevant [manual QA](#manual-qa-by-area). |
+| Quiz catalog or issuance | Use fictional fixtures. Check [source review and rollout](docs/questoes.md), run `npm run test:database` for SQL changes and use `npm run quiz:benchmark` for selection or generation changes. Both require Docker and share a test port. Run them separately. |
 | Configuration or file generation | Run `npm run build`. Review changes to `public/sitemap.xml` and `public/robots.txt` before including them. |
 | Publication safeguards | Run `npm run test:security` and the affected verification commands against the intended content. |
 
@@ -47,7 +48,7 @@ check mobile layouts, keyboard navigation, focus and accessible error messages.
 | Account | Profile edits, recent results and empty history versus failed requests. For deletion, verify password confirmation and removal of app-owned data before the Auth user on a disposable account. |
 | Essay | Theme ownership, input limits, off-topic feedback and retries with the same `submissionId`. Draft restoration, discard, user isolation, session expiry and explicit logout. |
 | OCR | Image preparation, unreadable input, retries after throttling or network failure and confirmation before replacing text. |
-| Quiz | Same-tab recovery without automatic POST, radio controls, previous and review actions, hidden answer keys, identical PATCH retries, 404/410 recovery and compatibility with older attempts and scores. |
+| Quiz | Check the 10- and 50-question flows, attribution, Free reuse, fresh Max exercises and source shortages. Cover keyboard controls, jumps to blanks, hidden keys, same-tab recovery without automatic POST, identical PATCH retries, 404/410 recovery, older attempts, scores and account totals. |
 | Study access | Free opening and closing times, valid and expired Max access, rate limits and API replays outside operating hours. |
 | News | Empty results, errors, stale responses, URL history, pagination retries, deduplication, missing related content and denied clipboard access. Admin authorization, import, moderation and highlights when affected. |
 | Stripe | In test mode, verify both checkouts, one-time trial eligibility, the portal and status refresh. Check invalid signatures and duplicate events at `/api/doacao/webhook` for both donations and subscriptions. |

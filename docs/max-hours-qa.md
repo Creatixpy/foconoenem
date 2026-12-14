@@ -23,9 +23,9 @@ um resultado salvo sem repetir a geração, mesmo fora dessa janela.
   Uma falha temporária preserva a última indicação válida até expirar. O servidor
   continua responsável por autorizar cada operação.
 
-Ao verificar a recuperação, separe a resposta da API do estado dos botões.
-Fora do horário gratuito, a interface pode bloquear o reenvio de uma correção
-ou a retomada da preparação de um simulado mesmo quando a API já tem o registro.
+Fora do horário gratuito, uma preparação com `requestId` pode ser retomada
+na mesma aba. A API devolve a tentativa já registrada ou bloqueia a nova
+emissão. A [finalização de simulados](questoes.md) independe da janela de criação.
 
 ## Verificação histórica
 

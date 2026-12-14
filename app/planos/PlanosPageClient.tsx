@@ -365,7 +365,7 @@ export default function PlanosPageClient() {
               Free para começar. Max para acelerar.
             </h2>
             <p className="mt-4 text-base text-[var(--text-2)]">
-              O gratuito continua útil. O Max adiciona conteúdo sob demanda e prioriza questões novas para uma rotina mais personalizada.
+              Os dois planos usam questões do ENEM e originais da AprovIA. O Max também prioriza exercícios de IA gerados na hora.
             </p>
           </div>
 

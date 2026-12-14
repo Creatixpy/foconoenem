@@ -21,6 +21,7 @@ export async function requestStructuredCompletion<TSchema extends z.ZodType>(
   return runGroqAttempts(async (attempt) => {
     const response = await input.runtime.complete({
       label: input.label,
+      signal: input.runtime.signal,
       messages: [
         { role: 'system', content: input.system },
         { role: 'user', content: input.user },

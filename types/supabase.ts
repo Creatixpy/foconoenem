@@ -327,37 +327,56 @@ export type Database = {
       }
       generated_questions: {
         Row: {
-          alternatives: Json
+          alternatives: NonNullable<Json>
           content: string
+          content_key: string | null
           created_at: string
           difficulty: string | null
           discipline: string
           explanation: string
           fingerprint: string
           id: string
+          provenance: NonNullable<Json>
+          revision: number
+          source_key: string | null
+          source_type: string
           topic: string | null
+          verification_status: string
         }
+        ComputedFields: never
         Insert: {
-          alternatives: Json
+          alternatives: NonNullable<Json>
           content: string
+          content_key?: never
           created_at?: string
           difficulty?: string | null
           discipline: string
           explanation: string
           fingerprint: string
           id?: string
+          provenance?: NonNullable<Json>
+          revision?: number
+          source_key?: string | null
+          source_type?: string
           topic?: string | null
+          verification_status?: string
         }
         Update: {
-          alternatives?: Json
+          alternatives?: NonNullable<Json>
           content?: string
+          content_key?: never
           created_at?: string
           difficulty?: string | null
           discipline?: string
           explanation?: string
           fingerprint?: string
           id?: string
+          provenance?: NonNullable<Json>
+          revision?: number
+          source_key?: string | null
+          source_type?: string
           topic?: string | null
+          verification_status?: string
         }
         Relationships: []
       }
@@ -998,15 +1017,21 @@ export type Database = {
       get_balanced_questions: {
         Args: { p_disciplines: string[]; p_limit_per_discipline?: number }
         Returns: {
-          alternatives: Json
+          alternatives: NonNullable<Json>
           content: string
+          content_key: string | null
           created_at: string
           difficulty: string | null
           discipline: string
           explanation: string
           fingerprint: string
           id: string
+          provenance: NonNullable<Json>
+          revision: number
+          source_key: string | null
+          source_type: string
           topic: string | null
+          verification_status: string
         }[]
         SetofOptions: {
           from: "*"
@@ -1021,7 +1046,23 @@ export type Database = {
           p_disciplines: string[]
           p_limit_per_discipline?: number
         }
-        Returns: Database["public"]["Tables"]["generated_questions"]["Row"][]
+        Returns: {
+          alternatives: NonNullable<Json>
+          content: string
+          content_key: string | null
+          created_at: string
+          difficulty: string | null
+          discipline: string
+          explanation: string
+          fingerprint: string
+          id: string
+          provenance: NonNullable<Json>
+          revision: number
+          source_key: string | null
+          source_type: string
+          topic: string | null
+          verification_status: string
+        }[]
         SetofOptions: {
           from: "*"
           to: "generated_questions"
@@ -1045,6 +1086,51 @@ export type Database = {
         SetofOptions: {
           from: "*"
           to: "cached_themes"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      get_quiz_catalog_questions: {
+        Args: { p_disciplines: string[]; p_user_id: string }
+        Returns: {
+          question: Database["public"]["Tables"]["generated_questions"]["Row"]
+          recently_seen: boolean
+        }[]
+      }
+      import_quiz_originals: {
+        Args: { p_items: Json }
+        Returns: {
+          duplicates: number
+          inserted: number
+        }[]
+      }
+      import_quiz_questions: {
+        Args: { p_items: Json }
+        Returns: {
+          duplicates: number
+          inserted: number
+        }[]
+      }
+      issue_quiz_attempt: {
+        Args: {
+          p_disciplines: string[]
+          p_items: Json
+          p_request_id: string
+          p_user_id: string
+        }
+        Returns: {
+          consumed_at: string | null
+          created_at: string
+          disciplines: string[]
+          expires_at: string
+          id: string
+          quiz_result_id: string | null
+          request_id: string
+          user_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "quiz_attempts"
           isOneToOne: true
           isSetofReturn: false
         }
@@ -1145,15 +1231,21 @@ export type Database = {
       upsert_generated_question: {
         Args: { p_question: Json }
         Returns: {
-          alternatives: Json
+          alternatives: NonNullable<Json>
           content: string
+          content_key: string | null
           created_at: string
           difficulty: string | null
           discipline: string
           explanation: string
           fingerprint: string
           id: string
+          provenance: NonNullable<Json>
+          revision: number
+          source_key: string | null
+          source_type: string
           topic: string | null
+          verification_status: string
         }
         SetofOptions: {
           from: "*"

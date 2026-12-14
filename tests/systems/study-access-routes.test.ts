@@ -58,7 +58,14 @@ describe.each(scenarios)('disponibilidade do endpoint de $name', ({ path, handle
     const response = await handler(incoming);
     expect(response.status).toBe(status);
     expect(dependencies.rateLimit).toHaveBeenCalledExactlyOnceWith(userId, path, limit, 1);
-    expect(dependencies.runtime).toHaveBeenCalledExactlyOnceWith(userId, incoming.signal);
+    if (handler === prepareQuiz) {
+      expect(response.headers.get('cache-control')).toBe('private, no-store');
+      const signal = dependencies.prepare.mock.calls[0][2].signal;
+      expect(signal).toBeInstanceOf(AbortSignal);
+      expect(dependencies.runtime).toHaveBeenCalledExactlyOnceWith(userId, signal);
+    } else {
+      expect(dependencies.runtime).toHaveBeenCalledExactlyOnceWith(userId, incoming.signal);
+    }
   });
 
   it('traduz a recusa de horário Free em 403', async () => {
@@ -102,4 +109,30 @@ it('replays canônicos continuam disponíveis sem depender da consulta de plano/
   expect((await correctEssay(request(scenarios[0].path, scenarios[0].payload))).status).toBe(200);
   expect((await prepareQuiz(request(scenarios[2].path, scenarios[2].payload))).status).toBe(201);
   expect(dependencies.runtime).not.toHaveBeenCalled();
+});
+
+it('limita o corpo de criação antes de consumir quota, mesmo sem Content-Length', async () => {
+  const response = await prepareQuiz(request('/api/questoes', { ...scenarios[2].payload, extra: 'x'.repeat(9000) }));
+  expect(response.status).toBe(400);
+  expect(response.headers.get('cache-control')).toBe('private, no-store');
+  expect(dependencies.rateLimit).not.toHaveBeenCalled();
+  expect(dependencies.prepare).not.toHaveBeenCalled();
+});
+
+it('encaminha cancelamento ao runtime e limita a preparação mesmo sem desconexão', async () => {
+  const controller = new AbortController();
+  const incoming = new NextRequest('https://site.test/api/questoes', {
+    method: 'POST', body: JSON.stringify(scenarios[2].payload), signal: controller.signal,
+  });
+  const timeout = vi.spyOn(AbortSignal, 'timeout');
+  try {
+    await prepareQuiz(incoming);
+    expect(timeout).toHaveBeenCalledWith(240_000);
+    const signal = dependencies.runtime.mock.calls[0][1];
+    expect(signal.aborted).toBe(false);
+    controller.abort();
+    expect(signal.aborted).toBe(true);
+  } finally {
+    timeout.mockRestore();
+  }
 });
